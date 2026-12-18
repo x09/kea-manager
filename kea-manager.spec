@@ -1,6 +1,6 @@
 Name:          kea-manager
 Version:       1.0
-Release:       alt1.git6f34e67
+Release:       alt2.gitc162419
 License:       %gpl3only
 Group:         System/Configuration/Other
 Source:        %name-v%version.tgz
@@ -69,6 +69,19 @@ chmod 755 %buildroot/%_bindir/kea-manager
 
 
 %changelog
+* Fri Dec 18 2026 Anton Shevtsov <shevtsov.anton@gmail.com> 1.0-alt2.gitc162419
+- Update to upstream snapshot c16241934f2414c8988d9963e1d5aa5bc163f435.
+- Add shared-networks editing and validate subnet IDs across all networks.
+- Fix DHCPv6 reservations (DUID/MAC, ip-addresses) and preserve existing prefixes.
+- Fix mTLS endpoint settings and validate both services before applying changes.
+- Add lease search, filtering, sorting, reservation creation and CSV export.
+- Load leases in the background and handle empty API pages.
+- Preview configuration changes; fix save-as paths and API export to a directory.
+- Update documentation and translations; extend regression and UI tests (136 tests).
+
+* Thu Aug 20 2026 Anton Shevtsov <shevtsov.anton@gmail.com> 1.0-alt1.gitb6d99f9
+- fix HA hook path
+
 * Wed Aug 12 2026 Anton Shevtsov <shevtsov.anton@gmail.com> 1.0-alt1.git6f34e67
 - Add monitoring feature (python3-module-matplotlib requires)
 
