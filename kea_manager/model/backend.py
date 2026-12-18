@@ -58,19 +58,29 @@ class FileBackend:
 
 @dataclass
 class Endpoint:
-    """Параметры подключения к одной службе Kea по HTTP(S)."""
+    """Параметры HTTP(S), включая Basic Auth и клиентские TLS-сертификаты.
+
+    UI и мониторинг создают клиентов через этот объект, чтобы настройки
+    доверенного CA и mTLS использовались для всех команд одинаково.
+    """
     host: str = "127.0.0.1"
     port: int = 8000
     use_tls: bool = False
     username: Optional[str] = None
     password: Optional[str] = None
     verify: bool = True
+    # mutual TLS: клиентский сертификат/ключ и доверенный CA
+    client_cert: Optional[str] = None
+    client_key: Optional[str] = None
+    ca_cert: Optional[str] = None
 
     def client(self, timeout: float = 10.0) -> ctrlsocket.KeaHttpClient:
         return ctrlsocket.KeaHttpClient(
             self.host, self.port, use_tls=self.use_tls,
             username=self.username, password=self.password,
-            timeout=timeout, verify=self.verify)
+            timeout=timeout, verify=self.verify,
+            client_cert=self.client_cert, client_key=self.client_key,
+            ca_cert=self.ca_cert)
 
     def label(self) -> str:
         scheme = "https" if self.use_tls else "http"
@@ -106,6 +116,7 @@ class ApiBackend:
         # сумма конфигурации), которые config-set/config-test не принимают
         # ("Unsupported 'hash' parameter"). Отбрасываем их, оставляя только
         # секции-конфигурации служб.
+        args = args.copy()
         for junk in ("hash", "Hash"):
             args.pop(junk, None)
         # args теперь содержит {"Dhcp4": {...}} (+ возможно Logging и т.п.)
@@ -144,13 +155,22 @@ class ApiBackend:
              write: bool = True) -> List[str]:
         """Применить конфигурацию обеих служб на сервер.
 
+        Сначала проверяются ВСЕ службы. Ошибка config-test у DHCPv6
+        не должна приводить к уже применённым изменениям DHCPv4.
+        Применение не является транзакцией: config-set/config-write
+        всё ещё могут завершиться ошибкой после успешной проверки.
         Возвращает список текстовых результатов по каждой службе.
         """
-        results = [self._apply_one(self.ep_v4, project.dhcp4, write=write)]
-        if project.dhcp6_configured and self.ep_v6 is not None:
-            results.append(
-                self._apply_one(self.ep_v6, project.dhcp6, write=write))
-        return results
+        targets = [(self.ep_v4, project.dhcp4)]
+        if project.dhcp6_configured:
+            if self.ep_v6 is None:
+                raise ctrlsocket.ControlSocketError(
+                    _("Не задан API-эндпоинт DHCPv6"))
+            targets.append((self.ep_v6, project.dhcp6))
+        for ep, cfg in targets:
+            ep.client(self.timeout).send_command("config-test", cfg.root)
+        return [self._apply_one(ep, cfg, write=write, test_first=False)
+                for ep, cfg in targets]
 
     def describe(self) -> str:
         s = f"API: {self.ep_v4.label()}"

@@ -232,19 +232,28 @@ def _api_row_to_record(item: Dict[str, Any], family: int) -> "LeaseRecord":
 
 def read_leases_api(client, family: int = 4,
                     include_inactive: bool = False,
-                    page_limit: int = 1000) -> List["LeaseRecord"]:
+                    page_limit: int = 1000, cancelled=None) -> List["LeaseRecord"]:
     """Прочитать аренды через control-channel (lease{4,6}-get-page).
 
     client — объект с методом send_command (KeaHttpClient/KeaControlSocket).
     Постранично обходит все аренды. Требует hook-библиотеку lease_cmds.
     """
+    from ..util.ctrlsocket import CommandError, RESULT_EMPTY
+
     cmd = "lease4-get-page" if family == 4 else "lease6-get-page"
     records: List[LeaseRecord] = []
     from_val = "0.0.0.0" if family == 4 else "::"
     seen_guard = 0
     while True:
-        resp = client.send_command(
-            cmd, {"from": from_val, "limit": page_limit})
+        if cancelled is not None and cancelled():
+            return []
+        try:
+            resp = client.send_command(
+                cmd, {"from": from_val, "limit": page_limit})
+        except CommandError as exc:
+            if exc.result == RESULT_EMPTY:
+                break
+            raise
         args = resp.get("arguments", {}) if isinstance(resp, dict) else {}
         items = args.get("leases", []) if isinstance(args, dict) else []
         if not items:

@@ -11,13 +11,17 @@
 
 from __future__ import annotations
 
+import ipaddress
+import queue
+import threading
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 from typing import Any, Callable, Dict, Optional
 
 from ..model import DhcpConfig
 from ..model import options as opts
 from ..model import leases as leasemod
+from ..model import lease_actions
 from ..model import ha as hamod
 from ..model import classes as classmod
 from ..model import hooks as hooksmod
@@ -199,6 +203,11 @@ class SubnetPanel(BasePanel):
         except ValueError:
             messagebox.showerror(_("Ошибка"), _("ID подсети должен быть целым числом"))
             return
+        try:
+            self.cfg.validate_subnet_id(new_id, current=self.subnet)
+        except ValueError as exc:
+            messagebox.showerror(_("Ошибка"), str(exc))
+            return
         self.subnet["id"] = new_id
         self.subnet["subnet"] = cidr
         self._notify()
@@ -333,6 +342,9 @@ class ReservationsPanel(BasePanel):
         self.subnet_label.configure(
             text=_("Подсеть: {} (id {})").format(
                 subnet.get('subnet', '?'), subnet.get('id', '?')))
+        self.tree.heading("hw", text="MAC/DUID" if cfg.family == 6 else _("MAC-адрес"))
+        self.tree.heading("ip", text=_("IPv6-адреса / префиксы")
+                          if cfg.family == 6 else _("IP-адрес"))
         self._refresh()
 
     def _refresh(self):
@@ -340,9 +352,13 @@ class ReservationsPanel(BasePanel):
         if self.subnet is None:
             return
         for i, r in enumerate(DhcpConfig.reservations_of(self.subnet)):
+            address_text = r.get("ip-address", "")
+            if self.cfg.family == 6:
+                addresses = r.get("ip-addresses", []) or ([address_text] if address_text else [])
+                address_text = ", ".join(addresses + r.get("prefixes", []))
             self.tree.insert("", "end", iid=str(i), values=(
-                r.get("hw-address", ""),
-                r.get("ip-address", ""),
+                r.get("duid") or r.get("hw-address", ""),
+                address_text,
                 r.get("hostname", ""),
             ))
 
@@ -358,7 +374,7 @@ class ReservationsPanel(BasePanel):
         if dlg.result:
             r = dlg.result
             DhcpConfig.add_reservation(
-                self.subnet, r["hw"], r.get("ip"), r.get("host"))
+                self.subnet, **r)
             self._refresh()
             self._notify()
 
@@ -369,16 +385,12 @@ class ReservationsPanel(BasePanel):
         cur = DhcpConfig.reservations_of(self.subnet)[idx]
         dlg = ReservationDialog(
             self, self.subnet.get("subnet", ""), self.cfg.family,
-            initial={
-                "hw": cur.get("hw-address", ""),
-                "ip": cur.get("ip-address", ""),
-                "host": cur.get("hostname", ""),
-            })
+            initial=cur)
         self.wait_window(dlg)
         if dlg.result:
             r = dlg.result
             DhcpConfig.update_reservation(
-                self.subnet, idx, r["hw"], r.get("ip"), r.get("host"))
+                self.subnet, idx, **r)
             self._refresh()
             self._notify()
 
@@ -395,7 +407,7 @@ class ReservationDialog(tk.Toplevel):
     """Диалог создания/редактирования резервирования."""
 
     def __init__(self, master, subnet_cidr: str, family: int,
-                 initial: Optional[Dict[str, str]] = None):
+                 initial: Optional[Dict[str, Any]] = None):
         super().__init__(master)
         self.title(_("Резервирование"))
         self.transient(master)
@@ -406,31 +418,52 @@ class ReservationDialog(tk.Toplevel):
             pass
         self.subnet_cidr = subnet_cidr
         self.family = family
-        self.result: Optional[Dict[str, str]] = None
+        self.result: Optional[Dict[str, Any]] = None
         initial = initial or {}
+        self.initial = initial
 
         ttk.Label(self, text=_("MAC-адрес (hw-address):")).grid(
             row=0, column=0, sticky="w", **PAD)
-        self.hw_var = tk.StringVar(value=initial.get("hw", ""))
+        self.hw_var = tk.StringVar(value=initial.get("hw-address", ""))
         e = inputmask.masked_entry(self, self.hw_var, "mac", width=30)
         e.grid(row=0, column=1, **PAD)
         e.focus_set()
 
-        ip_kind = "ipv4" if family == 4 else "ipv6"
-        ttk.Label(self, text=_("IP-адрес (ip-address):")).grid(
-            row=1, column=0, sticky="w", **PAD)
-        self.ip_var = tk.StringVar(value=initial.get("ip", ""))
-        inputmask.masked_entry(self, self.ip_var, ip_kind, width=30).grid(
-            row=1, column=1, **PAD)
+        rownum = 1
+        self.duid_var = tk.StringVar(value=initial.get("duid", ""))
+        if family == 6:
+            ttk.Label(self, text=_("DUID (вместо MAC):")).grid(
+                row=rownum, column=0, sticky="w", **PAD)
+            ttk.Entry(self, textvariable=self.duid_var, width=46).grid(
+                row=rownum, column=1, **PAD)
+            rownum += 1
+        label = (_("IPv6-адреса через запятую (ip-addresses):") if family == 6
+                 else _("IP-адрес (ip-address):"))
+        ttk.Label(self, text=label).grid(row=rownum, column=0, sticky="w", **PAD)
+        addresses = initial.get("ip-addresses", [])
+        value = (", ".join(addresses) if addresses else initial.get("ip-address", ""))
+        self.ip_var = tk.StringVar(value=value)
+        if family == 6:
+            ip_entry = ttk.Entry(self, textvariable=self.ip_var, width=46)
+        else:
+            ip_entry = inputmask.masked_entry(self, self.ip_var, "ipv4", width=30)
+        ip_entry.grid(row=rownum, column=1, **PAD)
+        rownum += 1
 
         ttk.Label(self, text=_("Имя хоста (hostname):")).grid(
-            row=2, column=0, sticky="w", **PAD)
-        self.host_var = tk.StringVar(value=initial.get("host", ""))
+            row=rownum, column=0, sticky="w", **PAD)
+        self.host_var = tk.StringVar(value=initial.get("hostname", ""))
         ttk.Entry(self, textvariable=self.host_var, width=30).grid(
-            row=2, column=1, **PAD)
+            row=rownum, column=1, **PAD)
+        rownum += 1
+        if family == 6 and initial.get("prefixes"):
+            ttk.Label(self, text=_("Сохранённые префиксы: {}").format(
+                ", ".join(initial["prefixes"])), wraplength=550).grid(
+                    row=rownum, column=0, columnspan=2, sticky="w", **PAD)
+            rownum += 1
 
         row = ttk.Frame(self)
-        row.grid(row=3, column=0, columnspan=2, sticky="e", **PAD)
+        row.grid(row=rownum, column=0, columnspan=2, sticky="e", **PAD)
         ttk.Button(row, text="OK", command=self._ok).pack(side="right", padx=4)
         ttk.Button(row, text=_("Отмена"), command=self.destroy).pack(side="right")
         self.bind("<Return>", lambda e: self._ok())
@@ -441,30 +474,22 @@ class ReservationDialog(tk.Toplevel):
         ip = self.ip_var.get().strip()
         host = self.host_var.get().strip()
 
-        ok, msg = V.validate_hw_address(hw)
-        if not ok:
-            messagebox.showerror(_("Ошибка"), msg, parent=self)
-            return
-        if not ip and not host:
+        if not ip and not host and not self.initial.get("prefixes"):
             messagebox.showerror(
                 _("Ошибка"), _("Задайте IP-адрес и/или имя хоста"), parent=self)
             return
-        if ip:
-            ok, msg = V.validate_ip(ip, self.family)
-            if not ok:
-                messagebox.showerror(_("Ошибка"), msg, parent=self)
-                return
-            if self.subnet_cidr:
-                import ipaddress
-                net = ipaddress.ip_network(self.subnet_cidr, strict=False)
-                if ipaddress.ip_address(ip) not in net:
-                    messagebox.showerror(
-                        _("Ошибка"),
-                        _("Адрес {} вне подсети {}").format(
-                            ip, self.subnet_cidr),
-                        parent=self)
-                    return
-        self.result = {"hw": hw, "ip": ip, "host": host}
+        values = {"hw_address": hw, "hostname": host}
+        if self.family == 6:
+            values["duid"] = self.duid_var.get().strip()
+            values["ip_addresses"] = ip.replace(",", " ").split()
+        else:
+            values["ip_address"] = ip
+        try:
+            DhcpConfig.reservation_fields({"subnet": self.subnet_cidr}, **values)
+        except ValueError as exc:
+            messagebox.showerror(_("Ошибка"), str(exc), parent=self)
+            return
+        self.result = values
         self.destroy()
 
 
@@ -694,164 +719,258 @@ class OptionDialog(tk.Toplevel):
 # ==========================================================================
 
 class LeasesPanel(BasePanel):
-    """Просмотр аренд из memfile CSV и принудительное удаление через сокет.
-
-    Пути к файлу аренд и control-socket подставляются из конфигурации
-    службы, но их можно переопределить вручную. Удаление затрагивает живую
-    службу Kea и требует подтверждения, а также загруженной hook-библиотеки
-    lease_cmds.
-    """
+    """Search, export and reserve from a lease snapshot; deletion uses live Kea."""
 
     def __init__(self, master, **kw):
         super().__init__(master, **kw)
-        self.cfg: Optional[DhcpConfig] = None
+        self.cfg = None
         self.api_backend = None
         self.records = []
+        self.visible_indices = []
+        self._sort_column = "addr"
+        self._sort_reverse = False
+        self._poll_id = None
+        self._cancel_load = None
+        self._loading = False
+        self._source_status = ""
 
         ttk.Label(self, text=_("Аренды адресов"),
                   font=("TkDefaultFont", 13, "bold")).grid(
-            row=0, column=0, columnspan=3, sticky="w", **PAD)
-
-        # пути (только для чтения: значения берутся из конфигурации службы)
+            row=0, column=0, columnspan=2, sticky="w", **PAD)
         self.lease_label = ttk.Label(self, text=_("Файл аренд (CSV):"))
         self.lease_label.grid(row=1, column=0, sticky="w", **PAD)
         self.lease_path_var = tk.StringVar()
-        self.lease_entry = ttk.Entry(
-            self, textvariable=self.lease_path_var, width=48,
-            state="readonly")
-        self.lease_entry.grid(row=1, column=1, sticky="we", **PAD)
-
-        # строка control-socket нужна только в файловом режиме (для удаления
-        # аренды через unix-сокет); в API-режиме удаление идёт по HTTP
+        self.lease_entry = ttk.Entry(self, textvariable=self.lease_path_var, state="readonly")
+        self.lease_entry.grid(row=1, column=1, sticky="ew", **PAD)
         self.socket_label = ttk.Label(self, text="Control-socket:")
         self.socket_label.grid(row=2, column=0, sticky="w", **PAD)
         self.socket_path_var = tk.StringVar()
-        self.socket_entry = ttk.Entry(
-            self, textvariable=self.socket_path_var, width=48,
-            state="readonly")
-        self.socket_entry.grid(row=2, column=1, sticky="we", **PAD)
+        self.socket_entry = ttk.Entry(self, textvariable=self.socket_path_var, state="readonly")
+        self.socket_entry.grid(row=2, column=1, sticky="ew", **PAD)
 
-        self.show_inactive_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(self, text=_("Показывать неактивные (отклонённые/освобождённые)"),
-                        variable=self.show_inactive_var,
-                        command=self.reload).grid(
-            row=3, column=0, columnspan=2, sticky="w", **PAD)
-
-        # таблица
-        cols = ("addr", "id", "host", "expire", "remain", "state")
-        self.tree = ttk.Treeview(self, columns=cols, show="headings", height=12)
-        headers = {
-            "addr": (_("Адрес"), 130), "id": ("MAC/DUID", 150),
-            "host": (_("Имя хоста"), 120), "expire": (_("Истекает"), 140),
-            "remain": (_("Осталось"), 80), "state": (_("Состояние"), 90),
+        search = ttk.Frame(self)
+        search.grid(row=3, column=0, columnspan=2, sticky="ew", **PAD)
+        ttk.Label(search, text=_("Поиск (IP/CIDR, MAC, DUID, client-id, имя):")).pack(anchor="w")
+        self.search_var = tk.StringVar()
+        ttk.Entry(search, textvariable=self.search_var).pack(fill="x", pady=(3, 0))
+        filters = ttk.Frame(self)
+        filters.grid(row=4, column=0, columnspan=2, sticky="ew", **PAD)
+        ttk.Label(filters, text=_("Подсеть ID:")).pack(side="left")
+        self.subnet_var = tk.StringVar(value=_("Все подсети"))
+        self.subnet_filter = ttk.Combobox(filters, textvariable=self.subnet_var,
+                                        state="readonly", width=14)
+        self.subnet_filter.pack(side="left", padx=(4, 12))
+        ttk.Label(filters, text=_("Состояние:")).pack(side="left")
+        self._state_choices = {
+            _("Все состояния"): "all", _("Активные"): "active",
+            _("Истёкшие"): "expired", _("Отклонённые"): "1",
+            _("Освобождённые (reclaimed)"): "2", _("Освобождённые (released)"): "3",
         }
-        for c, (title, w) in headers.items():
-            self.tree.heading(c, text=title)
-            self.tree.column(c, width=w)
-        self.tree.grid(row=4, column=0, columnspan=2, sticky="nsew", **PAD)
+        self.state_var = tk.StringVar(value=_("Активные"))
+        ttk.Combobox(filters, textvariable=self.state_var, state="readonly", width=26,
+                     values=list(self._state_choices)).pack(side="left", padx=4)
+        for variable in (self.search_var, self.subnet_var, self.state_var):
+            variable.trace_add("write", lambda *args: self._filter())
 
-        btns = ttk.Frame(self)
-        btns.grid(row=4, column=2, sticky="n", **PAD)
-        ttk.Button(btns, text=_("Обновить"), command=self.reload).pack(
-            fill="x", pady=2)
-        ttk.Button(btns, text=_("Удалить аренду…"), command=self._delete).pack(
-            fill="x", pady=2)
-
+        table = ttk.Frame(self)
+        table.grid(row=5, column=0, columnspan=2, sticky="nsew", **PAD)
+        cols = ("addr", "id", "host", "subnet", "type", "expire", "remain", "state")
+        self.tree = ttk.Treeview(table, columns=cols, show="headings", height=12, selectmode="browse")
+        headers = {
+            "addr": (_("Адрес"), 140), "id": ("MAC / DUID / client-id", 180),
+            "host": (_("Имя хоста"), 120), "subnet": (_("Подсеть ID"), 85),
+            "type": (_("Тип аренды"), 85), "expire": (_("Истекает"), 145),
+            "remain": (_("Осталось"), 85), "state": (_("Состояние"), 115),
+        }
+        for column, (title, width) in headers.items():
+            self.tree.heading(column, text=title, command=lambda c=column: self._sort(c))
+            self.tree.column(column, width=width, minwidth=60, stretch=False)
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        ybar = ttk.Scrollbar(table, command=self.tree.yview)
+        ybar.grid(row=0, column=1, sticky="ns")
+        xbar = ttk.Scrollbar(table, orient="horizontal", command=self.tree.xview)
+        xbar.grid(row=1, column=0, sticky="ew")
+        self.tree.configure(yscrollcommand=ybar.set, xscrollcommand=xbar.set)
+        table.columnconfigure(0, weight=1)
+        table.rowconfigure(0, weight=1)
+        buttons = ttk.Frame(self)
+        buttons.grid(row=6, column=0, columnspan=2, sticky="ew", **PAD)
+        self.refresh_button = ttk.Button(buttons, text=_("Обновить"), command=self.reload)
+        self.refresh_button.pack(side="left", padx=(0, 4))
+        self.reserve_button = ttk.Button(buttons, text=_("Создать резервирование…"), command=self._reserve)
+        self.reserve_button.pack(side="left", padx=4)
+        self.export_button = ttk.Button(buttons, text=_("Экспорт CSV…"), command=self._export)
+        self.export_button.pack(side="left", padx=4)
+        self.delete_button = ttk.Button(buttons, text=_("Удалить аренду…"), command=self._delete)
+        self.delete_button.pack(side="left", padx=4)
         self.status_var = tk.StringVar()
-        ttk.Label(self, textvariable=self.status_var,
-                  foreground="#546e7a").grid(
-            row=5, column=0, columnspan=3, sticky="w", **PAD)
-
+        ttk.Label(self, textvariable=self.status_var, foreground="#546e7a", wraplength=760).grid(
+            row=7, column=0, columnspan=2, sticky="w", **PAD)
         self.columnconfigure(1, weight=1)
-        self.rowconfigure(4, weight=1)
+        self.rowconfigure(5, weight=1)
 
-    def load(self, cfg: DhcpConfig, api_backend=None):
-        self.cfg = cfg
-        self.api_backend = api_backend
-        # автоопределение путей из конфигурации
-        lp = leasemod.guess_lease_path(cfg.dhcp, cfg.family)
-        self.lease_path_var.set(lp or "")
-        sp = ctrlsocket.guess_socket_path(cfg.dhcp)
-        self.socket_path_var.set(sp or "")
-
-        # control-socket показываем только в файловом режиме
-        if api_backend is not None:
-            self.socket_label.grid_remove()
-            self.socket_entry.grid_remove()
-            # в API-режиме файл аренд на локальной ФС недоступен —
-            # аренды читаются по API, путь-подсказка неинформативен
-            self.lease_label.grid_remove()
-            self.lease_entry.grid_remove()
-        else:
-            self.socket_label.grid()
-            self.socket_entry.grid()
-            self.lease_label.grid()
-            self.lease_entry.grid()
-
+    def load(self, cfg, api_backend=None):
+        self.cfg, self.api_backend = cfg, api_backend
+        self.lease_path_var.set(leasemod.guess_lease_path(cfg.dhcp, cfg.family) or "")
+        self.socket_path_var.set(ctrlsocket.guess_socket_path(cfg.dhcp) or "")
+        for widget in (self.lease_label, self.lease_entry, self.socket_label, self.socket_entry):
+            widget.grid_remove() if api_backend is not None else widget.grid()
         self.reload()
+
+    def _busy(self, busy):
+        self._loading = busy
+        for button in (self.refresh_button, self.reserve_button, self.export_button, self.delete_button):
+            button.configure(state="disabled" if busy else "normal")
 
     def reload(self):
         if self.cfg is None:
             return
-        self.tree.delete(*self.tree.get_children())
+        self.stop_polling()
         self.records = []
-        if getattr(self, "api_backend", None) is not None:
-            self._reload_api()
-        else:
-            self._reload_file()
-        for i, r in enumerate(self.records):
-            self.tree.insert("", "end", iid=str(i), values=(
-                r.address, r.identifier, r.hostname,
-                r.expire_str(), r.remaining_str(), r.state_label))
+        self._source_status = ""
+        self._filter()
+        self.status_var.set(_("Загрузка аренд…"))
+        self._busy(True)
+        family, api, path = self.cfg.family, self.api_backend, self.lease_path_var.get().strip()
+        result_queue = queue.Queue()
+        cancel = threading.Event()
+        self._cancel_load = cancel
 
-    def _reload_file(self):
-        path = self.lease_path_var.get().strip()
-        if not path:
-            self.status_var.set(_("Путь к файлу аренд не задан."))
-            return
-        try:
-            self.records = leasemod.read_leases(
-                path, self.cfg.family,
-                include_inactive=self.show_inactive_var.get())
-        except FileNotFoundError:
-            self.status_var.set(_("Файл аренд не найден: {}").format(path))
-            return
-        except Exception as exc:  # noqa: BLE001
-            self.status_var.set(
-                _("Ошибка чтения файла аренд: {}").format(exc))
-            return
-        self.status_var.set(
-            _("Аренд показано: {} (из файла)").format(len(self.records)))
+        def worker():
+            # No Tk calls from a worker; all settings are captured above.
+            try:
+                if api is not None:
+                    records = leasemod.read_leases_api(
+                        api.lease_client(family), family, include_inactive=True,
+                        cancelled=cancel.is_set)
+                else:
+                    if not path:
+                        raise ValueError(_("Путь к файлу аренд не задан."))
+                    records = leasemod.read_leases(path, family, include_inactive=True)
+                result_queue.put((records, None))
+            except Exception as exc:
+                result_queue.put(([], exc))
 
-    def _reload_api(self):
-        client = self.api_backend.lease_client(self.cfg.family)
-        try:
-            self.records = leasemod.read_leases_api(
-                client, self.cfg.family,
-                include_inactive=self.show_inactive_var.get())
-        except ctrlsocket.CommandError as exc:
-            if exc.result == ctrlsocket.RESULT_UNSUPPORTED:
-                self.status_var.set(
-                    _("lease{4,6}-get-page не поддерживается: "
-                    "загрузите hook libdhcp_lease_cmds."))
+        def receive():
+            self._poll_id = None
+            if cancel.is_set():
+                return
+            try:
+                records, error = result_queue.get_nowait()
+            except queue.Empty:
+                self._poll_id = self.after(50, receive)
+                return
+            self._busy(False)
+            self.records = records
+            if isinstance(error, ctrlsocket.CommandError) and error.result == ctrlsocket.RESULT_UNSUPPORTED:
+                self._source_status = _("lease{4,6}-get-page не поддерживается: загрузите hook libdhcp_lease_cmds.")
+            elif error is not None:
+                self._source_status = _("Ошибка загрузки аренд: {}").format(error)
             else:
-                self.status_var.set(
-                    _("Ошибка сервера: {}").format(exc.text or exc))
+                self._source_status = _("Источник: API") if api is not None else _("Источник: файл")
+            subnets = sorted({str(record.subnet_id) for record in records})
+            self.subnet_filter.configure(values=[_("Все подсети")] + subnets)
+            self._filter()
+
+        threading.Thread(target=worker, daemon=True).start()
+        self._poll_id = self.after(50, receive)
+
+    def stop_polling(self):
+        if self._cancel_load is not None:
+            self._cancel_load.set()
+        if self._poll_id is not None:
+            self.after_cancel(self._poll_id)
+            self._poll_id = None
+
+    def destroy(self):
+        self.stop_polling()
+        super().destroy()
+
+    def _sort(self, column):
+        self._sort_reverse = not self._sort_reverse if column == self._sort_column else False
+        self._sort_column = column
+        self._filter()
+
+    def _sort_key(self, index):
+        record = self.records[index]
+        column = self._sort_column
+        if column == "addr":
+            try:
+                address = ipaddress.ip_address(record.address)
+                return (0, address.version, int(address))
+            except ValueError:
+                return (1, record.address)
+        if column in ("expire", "remain"):
+            return record.expire
+        if column == "subnet":
+            return (0, int(record.subnet_id)) if str(record.subnet_id).isdigit() else (1, str(record.subnet_id))
+        return {"id": record.identifier.casefold(), "host": record.hostname.casefold(),
+                "type": str(record.lease_type), "state": record.state}[column]
+
+    def _filter(self):
+        if not hasattr(self, "tree"):
             return
-        except ctrlsocket.ControlSocketError as exc:
-            self.status_var.set(_("Ошибка соединения: {}").format(exc))
-            return
-        self.status_var.set(
-            _("Аренд показано: {} (по API)").format(len(self.records)))
+        selected = self.tree.selection()
+        subnet_id = self.subnet_var.get()
+        if subnet_id == _("Все подсети"):
+            subnet_id = ""
+        self.visible_indices = lease_actions.filter_leases(
+            self.records, self.search_var.get(), subnet_id,
+            self._state_choices.get(self.state_var.get(), "all"))
+        self.visible_indices.sort(key=self._sort_key, reverse=self._sort_reverse)
+        self.tree.delete(*self.tree.get_children())
+        for index in self.visible_indices:
+            record = self.records[index]
+            state = _("Истёкшие") if record.state == 0 and not record.is_active() else record.state_label
+            self.tree.insert("", "end", iid=str(index), values=(
+                record.address, record.identifier, record.hostname, record.subnet_id,
+                record.lease_type, record.expire_str(), record.remaining_str(), state))
+        if selected and self.tree.exists(selected[0]):
+            self.tree.selection_set(selected[0])
+        self.status_var.set(_("Показано: {} из {}. {}").format(
+            len(self.visible_indices), len(self.records), self._source_status))
 
     def _selected_record(self):
-        sel = self.tree.selection()
-        if not sel:
+        selected = self.tree.selection()
+        if self._loading or not selected:
             return None
-        idx = int(sel[0])
-        if 0 <= idx < len(self.records):
-            return self.records[idx]
-        return None
+        return self.records[int(selected[0])]
+
+    def _export(self):
+        if self._loading:
+            return
+        if not self.visible_indices:
+            messagebox.showinfo(_("Экспорт"), _("Нет аренд для экспорта с текущими фильтрами."))
+            return
+        path = filedialog.asksaveasfilename(parent=self, title=_("Экспорт аренд"),
+                                          defaultextension=".csv", initialfile="leases.csv",
+                                          filetypes=[("CSV", "*.csv")])
+        if not path:
+            return
+        try:
+            lease_actions.export_leases(path, (self.records[i] for i in self.visible_indices))
+        except OSError as exc:
+            messagebox.showerror(_("Ошибка"), str(exc))
+            return
+        self.status_var.set(_("Экспортировано аренд: {}. Файл: {}").format(len(self.visible_indices), path))
+
+    def _reserve(self):
+        record = self._selected_record()
+        if record is None:
+            messagebox.showinfo(_("Резервирование"), _("Выберите аренду в таблице."))
+            return
+        try:
+            subnet, initial = lease_actions.reservation_from_lease(self.cfg, record)
+            dialog = ReservationDialog(self, subnet["subnet"], self.cfg.family, initial=initial)
+            self.wait_window(dialog)
+            if dialog.result is None:
+                return
+            lease_actions.add_lease_reservation(self.cfg, subnet, dialog.result)
+        except ValueError as exc:
+            messagebox.showerror(_("Резервирование"), str(exc))
+            return
+        self._notify()
+        self.status_var.set(_("Резервирование добавлено в проект (подсеть ID {}). Сохраните, чтобы применить.").format(subnet["id"]))
 
     def _delete(self):
         if self.cfg is None:

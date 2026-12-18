@@ -60,6 +60,16 @@ def validate_subnet(value: str, family: Optional[int] = None) -> Result:
     return OK
 
 
+def validate_duid(value: str) -> Result:
+    """DUID в формате Kea: шестнадцатеричные октеты через двоеточие."""
+    parts = value.strip().split(":")
+    if len(parts) < 2 or any(
+            len(p) != 2 or any(c not in "0123456789abcdefABCDEF" for c in p)
+            for p in parts):
+        return _err(_("DUID должен содержать hex-октеты через двоеточие"))
+    return OK
+
+
 def validate_hw_address(value: str) -> Result:
     """Проверить MAC-адрес (форматы AA:BB:CC:DD:EE:FF или AA-BB-...)."""
     value = value.strip()

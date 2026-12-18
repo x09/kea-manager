@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import os
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog, messagebox, simpledialog
 from typing import Any, Dict, Optional
 
 from ..model import DhcpConfig, KeaProject
 from ..model.backend import FileBackend, ApiBackend, Endpoint
+from ..model import changes
 from ..util import validators as V
 from ..util import ctrlsocket
 from ..util import settings
@@ -22,6 +23,7 @@ from .panels import (WelcomePanel, ServicePanel, SubnetPanel,
 from .connect import ConnectDialog
 from .about import AboutDialog
 from .icons import Icons
+from .changes import ChangesDialog
 
 
 class MainWindow(tk.Tk):
@@ -35,6 +37,7 @@ class MainWindow(tk.Tk):
 
         # project — конфигурация активного сервера (None, пока не подключён).
         self.project = project
+        self._saved_configs = changes.snapshot(project)
         self.active_server_name: Optional[str] = None
         self.dirty = False
         # соответствие id элемента дерева -> описание узла
@@ -296,25 +299,39 @@ class MainWindow(tk.Tk):
         self.node_info[leases] = {"type": "leases", "family": cfg.family}
         # Подсети
         self._insert_subnets(parent, cfg)
+        for network in cfg.shared_networks():
+            label = _("Общая сеть: {}").format(network.get("name", "?"))
+            node = self._ins(parent, label, "subnet", open=True)
+            self.node_info[node] = {
+                "type": "shared_network", "family": cfg.family,
+                "shared_network": network}
+            options = self._ins(node, _("DHCP-опции"), "options")
+            self.node_info[options] = {
+                "type": "shared_options", "family": cfg.family,
+                "shared_network": network}
+            self._insert_subnets(node, cfg, network)
 
-    def _insert_subnets(self, parent: str, cfg: DhcpConfig):
-        for idx, sub in enumerate(cfg.subnets()):
+    def _insert_subnets(self, parent: str, cfg: DhcpConfig, shared_network=None):
+        for sub in cfg.subnets_in(shared_network):
             label = f"{sub.get('subnet', '?')}  (id {sub.get('id', '?')})"
             node = self._ins(parent, label, "subnet", open=True)
             self.node_info[node] = {
                 "type": "subnet", "family": cfg.family,
-                "index": idx, "subnet": sub,
+                "subnet": sub, "shared_network": shared_network,
             }
             # дочерние узлы подсети
             pools = self._ins(node, _("Пулы"), "pools")
             self.node_info[pools] = {
-                "type": "pools", "family": cfg.family, "subnet": sub}
+                "type": "pools", "family": cfg.family, "subnet": sub,
+                "shared_network": shared_network}
             res = self._ins(node, _("Резервирования"), "reservations")
             self.node_info[res] = {
-                "type": "reservations", "family": cfg.family, "subnet": sub}
+                "type": "reservations", "family": cfg.family, "subnet": sub,
+                "shared_network": shared_network}
             opt = self._ins(node, _("DHCP-опции"), "options")
             self.node_info[opt] = {
-                "type": "subnet_options", "family": cfg.family, "subnet": sub}
+                "type": "subnet_options", "family": cfg.family, "subnet": sub,
+                "shared_network": shared_network}
 
     def _selected_info(self) -> Optional[Dict[str, Any]]:
         sel = self.tree.selection()
@@ -362,8 +379,13 @@ class MainWindow(tk.Tk):
             # контейнер — тело службы; option-data лежит прямо в нём
             cfg.global_options()  # гарантируем наличие ключа
             panel.load(cfg, cfg.dhcp, _("глобальные настройки службы"))
+        elif t in ("shared_network", "shared_options"):
+            panel = OptionsPanel(self.right, on_change=self._mark_dirty)
+            self._show_panel(panel)
+            network = info["shared_network"]
+            panel.load(cfg, network, _("общая сеть {}").format(network["name"]))
         elif t == "leases":
-            panel = LeasesPanel(self.right, on_change=lambda: None)
+            panel = LeasesPanel(self.right, on_change=self._mark_dirty)
             self._show_panel(panel)
             backend = self.project.backend if self._is_api else None
             panel.load(cfg, api_backend=backend)
@@ -440,6 +462,14 @@ class MainWindow(tk.Tk):
                 command=lambda: self.remove_server(name))
         elif t in ("service", "global_options"):
             menu.add_command(label=_("Добавить подсеть"), command=self.add_subnet)
+            menu.add_command(label=_("Добавить общую сеть…"),
+                             command=self.add_shared_network)
+        elif t in ("shared_network", "shared_options"):
+            menu.add_command(label=_("Добавить подсеть"), command=self.add_subnet)
+            menu.add_command(label=_("Переименовать общую сеть…"),
+                             command=self.rename_shared_network)
+            menu.add_command(label=_("Удалить общую сеть"),
+                             command=self.delete_shared_network)
         elif t in ("subnet", "pools", "reservations", "subnet_options"):
             menu.add_command(label=_("Добавить подсеть"), command=self.add_subnet)
             menu.add_command(label=_("Удалить подсеть"), command=self.delete_selected)
@@ -482,6 +512,8 @@ class MainWindow(tk.Tk):
         self.refresh_tree()
 
     def add_subnet(self):
+        if self.project is None:
+            return
         info = self._selected_info()
         if info and info.get("type") == "service_disabled":
             messagebox.showinfo("IPv6", _("Сначала сконфигурируйте IPv6."))
@@ -493,17 +525,16 @@ class MainWindow(tk.Tk):
         if cfg is None:
             return
 
-        dlg = _SubnetDialog(self, family)
+        dlg = _SubnetDialog(self, family, cfg)
         self.wait_window(dlg)
         if dlg.result:
-            cfg.add_subnet(dlg.result["subnet"], dlg.result.get("id"))
+            cfg.add_subnet(dlg.result["subnet"], dlg.result.get("id"),
+                           shared_network=info.get("shared_network") if info else None)
             self._mark_dirty()
             self.refresh_tree()
 
     def _resolve_subnet_index(self, info: Dict[str, Any]) -> Optional[int]:
         """По узлу (подсеть или её потомок) найти индекс подсети в службе."""
-        if info.get("type") == "subnet":
-            return info.get("index")
         sub = info.get("subnet")
         if sub is None:
             return None
@@ -530,6 +561,56 @@ class MainWindow(tk.Tk):
         cfg = self.project.service(info["family"])
         cfg.remove_subnet(idx)
         self._mark_dirty()
+        self._show_panel(WelcomePanel(self.right))
+        self.refresh_tree()
+
+    def add_shared_network(self):
+        info = self._selected_info()
+        if not info or self.project is None or not info.get("family"):
+            return
+        cfg = self.project.service(info["family"])
+        if cfg is None:
+            return
+        name = simpledialog.askstring(_("Общая сеть"), _("Имя общей сети:"), parent=self)
+        if name is None:
+            return
+        try:
+            cfg.add_shared_network(name)
+        except ValueError as exc:
+            messagebox.showerror(_("Ошибка"), str(exc), parent=self)
+            return
+        self._mark_dirty()
+        self.refresh_tree()
+
+    def rename_shared_network(self):
+        info = self._selected_info()
+        if not info or info.get("shared_network") is None:
+            return
+        network = info["shared_network"]
+        name = simpledialog.askstring(_("Общая сеть"), _("Имя общей сети:"),
+                                      initialvalue=network["name"], parent=self)
+        if name is None:
+            return
+        try:
+            self.project.service(info["family"]).rename_shared_network(network, name)
+        except ValueError as exc:
+            messagebox.showerror(_("Ошибка"), str(exc), parent=self)
+            return
+        self._mark_dirty()
+        self.refresh_tree()
+
+    def delete_shared_network(self):
+        info = self._selected_info()
+        if not info or info.get("shared_network") is None:
+            return
+        network = info["shared_network"]
+        if not messagebox.askyesno(
+                _("Удаление"), _("Удалить общую сеть {} со всеми подсетями?").format(
+                    network["name"]), parent=self):
+            return
+        self.project.service(info["family"]).remove_shared_network(network)
+        self._mark_dirty()
+        self._show_panel(WelcomePanel(self.right))
         self.refresh_tree()
 
     def _on_subnet_changed(self):
@@ -624,6 +705,7 @@ class MainWindow(tk.Tk):
             return
         project.backend = backend
         self.project = project
+        self._saved_configs = changes.snapshot(project)
         self.active_server_name = name
         self.dirty = False
         self.refresh_tree()
@@ -699,19 +781,42 @@ class MainWindow(tk.Tk):
         self._do_save(directory)
 
     def save_as(self):
+        if self.project is None:
+            messagebox.showinfo(_("Сохранение"), _("Сначала подключитесь к серверу."))
+            return
         directory = filedialog.askdirectory(title=_("Куда сохранить conf-файлы"))
         if not directory:
             return
-        self.project.backend = FileBackend(directory)
         self._do_save(directory)
+
+    def _review_changes(self, diff, explanation, action):
+        dialog = ChangesDialog(self, diff, explanation, action)
+        self.wait_window(dialog)
+        return dialog.result
 
     def _do_save(self, directory: str):
         try:
-            written = self.project.save_dir(directory)
+            diff = changes.file_diff(self.project, directory)
+            if not self._review_changes(
+                    diff,
+                    _("Каталог: {}\nСравнение с файлами на диске. Будут записаны только файлы; "
+                      "службы нужно перезагрузить вручную. Комментарии и форматирование JSON не сохраняются.").format(directory),
+                    _("Записать файлы")):
+                return
+            # Exporting an API configuration must not change its connection or
+            # mark unapplied edits as applied on the server.
+            if self._is_api:
+                exported = KeaProject(self.project.dhcp4.clone(),
+                                      self.project.dhcp6.clone() if self.project.dhcp6 else None)
+                written = exported.save_dir(directory)
+            else:
+                written = self.project.save_dir(directory)
+                self.project.backend = FileBackend(directory)
+                self._saved_configs = changes.snapshot(self.project)
+                self.dirty = False
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror(_("Ошибка сохранения"), str(exc))
             return
-        self.dirty = False
         self._update_title()
         files = "\n".join(os.path.basename(p) for p in written)
         messagebox.showinfo(
@@ -721,11 +826,12 @@ class MainWindow(tk.Tk):
             .format(directory, files))
 
     def _apply_api(self):
-        if not messagebox.askyesno(
-                _("Применить на сервер"),
-                _("Применить конфигурацию к работающему серверу Kea?\n\n"
-                "Будет выполнено: config-test → config-set → config-write.\n"
-                "Изменения вступят в силу немедленно, без перезапуска.")):
+        if not self._review_changes(
+                changes.project_diff(self._saved_configs, self.project),
+                _("Сервер: {}\nСравнение с последней загруженной или успешно применённой конфигурацией.\n"
+                  "config-test → config-set → config-write. Изменения вступят в силу немедленно.\n"
+                  "Применение IPv4 и IPv6 не является общей транзакцией.").format(self.project.backend.describe()),
+                _("Применить на сервер")):
             return
         try:
             results = self.project.backend.save(self.project, write=True)
@@ -742,6 +848,7 @@ class MainWindow(tk.Tk):
             messagebox.showerror(_("Ошибка"), str(exc))
             return
         self.dirty = False
+        self._saved_configs = changes.snapshot(self.project)
         self._update_title()
         messagebox.showinfo(_("Применено"), "\n".join(results))
 
@@ -787,7 +894,7 @@ class MainWindow(tk.Tk):
 class _SubnetDialog(tk.Toplevel):
     """Диалог создания подсети."""
 
-    def __init__(self, master, family: int):
+    def __init__(self, master, family: int, cfg: Optional[DhcpConfig] = None):
         super().__init__(master)
         self.title(_("Новая подсеть"))
         self.transient(master)
@@ -797,6 +904,7 @@ class _SubnetDialog(tk.Toplevel):
         except tk.TclError:
             pass
         self.family = family
+        self.cfg = cfg
         self.result: Optional[Dict[str, Any]] = None
 
         example = "192.0.2.0/24" if family == 4 else "2001:db8::/64"
@@ -832,8 +940,10 @@ class _SubnetDialog(tk.Toplevel):
         if id_raw:
             try:
                 result["id"] = int(id_raw)
-            except ValueError:
-                messagebox.showerror(_("Ошибка"), _("ID должен быть целым"), parent=self)
+                if self.cfg is not None:
+                    self.cfg.validate_subnet_id(result["id"])
+            except ValueError as exc:
+                messagebox.showerror(_("Ошибка"), str(exc), parent=self)
                 return
         self.result = result
         self.destroy()

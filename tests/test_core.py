@@ -662,15 +662,17 @@ class TestMutualTLS(unittest.TestCase):
                 with self.assertRaises(ctrlsocket.ControlSocketError):
                     c.send_command("version-get")
                 # с клиентским сертификатом — успех
-                c2 = ctrlsocket.KeaHttpClient(
+                endpoint = Endpoint(
                     "127.0.0.1", port, use_tls=True, verify=True,
                     ca_cert=d + "/ca-cert.pem",
                     client_cert=d + "/client-cert.pem",
-                    client_key=d + "/client-key.pem", timeout=5)
+                    client_key=d + "/client-key.pem")
+                c2 = endpoint.client(timeout=5)
                 resp = c2.send_command("version-get")
                 self.assertEqual(resp["result"], 0)
             finally:
                 httpd.shutdown()
+                httpd.server_close()
 
     def test_endpoint_passes_cert_params(self):
         from kea_manager.model.backend import Endpoint

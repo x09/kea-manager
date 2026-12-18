@@ -18,10 +18,12 @@
 from __future__ import annotations
 
 import copy
+import ipaddress
 import os
 from typing import Any, Dict, List, Optional
 
 from ..util import jsonc
+from ..util import validators as V
 
 
 # Корневой ключ службы -> имя семейства
@@ -120,8 +122,57 @@ class DhcpConfig:
     def subnet_key(self) -> str:
         return SUBNET_KEY[self.family]
 
+    def shared_networks(self) -> List[Dict[str, Any]]:
+        return self.dhcp.get("shared-networks", [])
+
+    def _subnet_container(self, shared_network=None) -> Dict[str, Any]:
+        if shared_network is None:
+            return self.dhcp
+        if not any(n is shared_network for n in self.shared_networks()):
+            raise ValueError(_("Общая сеть не принадлежит этой службе"))
+        return shared_network
+
+    def subnets_in(self, shared_network=None) -> List[Dict[str, Any]]:
+        """Подсети одного контейнера; None означает уровень службы."""
+        return self._subnet_container(shared_network).get(self.subnet_key, [])
+
     def subnets(self) -> List[Dict[str, Any]]:
-        return self.dhcp.setdefault(self.subnet_key, [])
+        """Все подсети службы, включая shared-networks (ссылки на исходные dict).
+
+        Результат предназначен для обхода; добавление и удаление выполняются
+        методами модели, чтобы не потерять контейнер исходной подсети.
+        """
+        return [sub for network in [None, *self.shared_networks()]
+                for sub in self.subnets_in(network)]
+
+    def validate_subnet_id(self, subnet_id: int, current=None) -> None:
+        if type(subnet_id) is not int or not 1 <= subnet_id <= 4294967294:
+            raise ValueError(_("ID подсети должен быть от 1 до 4294967294"))
+        if any(s is not current and s.get("id") == subnet_id
+               for s in self.subnets()):
+            raise ValueError(_("ID подсети {} уже используется").format(subnet_id))
+
+    def add_shared_network(self, name: str) -> Dict[str, Any]:
+        entry: Dict[str, Any] = {}
+        self.rename_shared_network(entry, name)
+        self.dhcp.setdefault("shared-networks", []).append(entry)
+        return entry
+
+    def rename_shared_network(self, network: Dict[str, Any], name: str) -> None:
+        name = name.strip()
+        if not name:
+            raise ValueError(_("Имя общей сети не задано"))
+        if any(n is not network and n.get("name") == name
+               for n in self.shared_networks()):
+            raise ValueError(_("Общая сеть {} уже существует").format(name))
+        network["name"] = name
+
+    def remove_shared_network(self, network: Dict[str, Any]) -> None:
+        for i, candidate in enumerate(self.shared_networks()):
+            if candidate is network:
+                del self.dhcp["shared-networks"][i]
+                return
+        raise ValueError(_("Общая сеть не принадлежит этой службе"))
 
     def next_subnet_id(self) -> int:
         """Вернуть свободный числовой id для новой подсети."""
@@ -132,20 +183,29 @@ class DhcpConfig:
         return i
 
     def add_subnet(self, subnet_cidr: str, subnet_id: Optional[int] = None,
-                   pools: Optional[List[str]] = None) -> Dict[str, Any]:
+                   pools: Optional[List[str]] = None,
+                   shared_network=None) -> Dict[str, Any]:
         """Добавить новую подсеть. Возвращает созданный dict подсети."""
         if subnet_id is None:
             subnet_id = self.next_subnet_id()
+        self.validate_subnet_id(subnet_id)
         entry: Dict[str, Any] = {"id": subnet_id, "subnet": subnet_cidr}
         if pools:
             entry["pools"] = [{"pool": p} for p in pools]
-        self.subnets().append(entry)
+        container = self._subnet_container(shared_network)
+        container.setdefault(self.subnet_key, []).append(entry)
         return entry
 
     def remove_subnet(self, index: int) -> None:
         subs = self.subnets()
         if 0 <= index < len(subs):
-            del subs[index]
+            target = subs[index]
+            for network in [None, *self.shared_networks()]:
+                siblings = self.subnets_in(network)
+                for i, sub in enumerate(siblings):
+                    if sub is target:
+                        del siblings[i]
+                        return
         else:
             raise IndexError(f"Нет подсети с индексом {index}")
 
@@ -179,36 +239,79 @@ class DhcpConfig:
         return subnet.setdefault("reservations", [])
 
     @staticmethod
-    def add_reservation(subnet: Dict[str, Any], hw_address: str,
+    def reservation_fields(subnet: Dict[str, Any], hw_address: str = "",
+                           ip_address: Optional[str] = None,
+                           hostname: Optional[str] = None, *,
+                           duid: Optional[str] = None,
+                           ip_addresses: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Проверить редактируемые поля; None означает удаление ключа.
+
+        Семейство берётся из подсети, поэтому даже старый вызов с одиночным
+        адресом для subnet6 создаёт ip-addresses, а не ip-address.
+        """
+        net = ipaddress.ip_network(subnet["subnet"], strict=False)
+        hw_address = (hw_address or "").strip()
+        duid = (duid or "").strip()
+        if net.version == 6 and duid:
+            if hw_address:
+                raise ValueError(_("Укажите только один идентификатор: MAC или DUID"))
+            ok, msg = V.validate_duid(duid)
+        else:
+            ok, msg = V.validate_hw_address(hw_address)
+        if not ok:
+            raise ValueError(msg)
+        if net.version == 4 and (duid or ip_addresses is not None):
+            raise ValueError(_("Для IPv4 используйте MAC и одиночный ip-address"))
+        addresses = (list(ip_addresses) if ip_addresses is not None
+                     else [ip_address] if ip_address else [])
+        addresses = [a.strip() for a in addresses]
+        for value in addresses:
+            ok, msg = V.validate_ip(value, net.version)
+            if not ok:
+                raise ValueError(msg)
+            if ipaddress.ip_address(value) not in net:
+                raise ValueError(_("Адрес {} вне подсети {}").format(value, subnet["subnet"]))
+        fields = {"hw-address": hw_address or None,
+                  "hostname": (hostname or "").strip() or None}
+        if net.version == 6:
+            fields.update({"duid": duid or None, "ip-address": None,
+                           "ip-addresses": addresses or None})
+        else:
+            fields["ip-address"] = addresses[0] if addresses else None
+        return fields
+
+    @staticmethod
+    def add_reservation(subnet: Dict[str, Any], hw_address: str = "",
                         ip_address: Optional[str] = None,
-                        hostname: Optional[str] = None) -> Dict[str, Any]:
-        entry: Dict[str, Any] = {"hw-address": hw_address}
-        if ip_address:
-            entry["ip-address"] = ip_address
-        if hostname:
-            entry["hostname"] = hostname
+                        hostname: Optional[str] = None, *,
+                        duid: Optional[str] = None,
+                        ip_addresses: Optional[List[str]] = None) -> Dict[str, Any]:
+        fields = DhcpConfig.reservation_fields(
+            subnet, hw_address, ip_address, hostname,
+            duid=duid, ip_addresses=ip_addresses)
+        entry = {k: v for k, v in fields.items() if v is not None}
         DhcpConfig.reservations_of(subnet).append(entry)
         return entry
 
     @staticmethod
     def update_reservation(subnet: Dict[str, Any], index: int,
-                           hw_address: str,
+                           hw_address: str = "",
                            ip_address: Optional[str] = None,
-                           hostname: Optional[str] = None) -> Dict[str, Any]:
+                           hostname: Optional[str] = None, *,
+                           duid: Optional[str] = None,
+                           ip_addresses: Optional[List[str]] = None) -> Dict[str, Any]:
         res = DhcpConfig.reservations_of(subnet)
         if not (0 <= index < len(res)):
             raise IndexError(f"Нет резервирования с индексом {index}")
+        fields = DhcpConfig.reservation_fields(
+            subnet, hw_address, ip_address, hostname,
+            duid=duid, ip_addresses=ip_addresses)
         entry = res[index]
-        entry["hw-address"] = hw_address
-        # ip-address / hostname: задать либо убрать
-        if ip_address:
-            entry["ip-address"] = ip_address
-        else:
-            entry.pop("ip-address", None)
-        if hostname:
-            entry["hostname"] = hostname
-        else:
-            entry.pop("hostname", None)
+        for key, value in fields.items():
+            if value is None:
+                entry.pop(key, None)
+            else:
+                entry[key] = value
         return entry
 
     @staticmethod
@@ -328,6 +431,19 @@ class KeaProject:
         dhcp6 = DhcpConfig.load(v6_path, 6) if os.path.isfile(v6_path) else None
         return cls(dhcp4=dhcp4, dhcp6=dhcp6, directory=directory)
 
+    def save_targets(self, directory: Optional[str] = None):
+        """Resolve destinations without modifying the project (also used by preview)."""
+        directory = directory or self.directory
+        if not directory:
+            raise ValueError("Не задан каталог для сохранения")
+        targets = []
+        for cfg, default_name in ((self.dhcp4, self.DEFAULT_V4_NAME),
+                                  (self.dhcp6, self.DEFAULT_V6_NAME)):
+            if cfg is not None and (cfg.family == 4 or cfg.configured):
+                name = os.path.basename(cfg.path) if cfg.path else default_name
+                targets.append((cfg, os.path.join(directory, name)))
+        return targets
+
     def save_dir(self, directory: Optional[str] = None) -> List[str]:
         """Сохранить обе службы. DHCPv6 записывается только если настроена.
 
@@ -339,14 +455,9 @@ class KeaProject:
         os.makedirs(directory, exist_ok=True)
         written = []
 
-        v4_path = self.dhcp4.path or os.path.join(directory, self.DEFAULT_V4_NAME)
-        self.dhcp4.save(v4_path)
-        written.append(v4_path)
-
-        if self.dhcp6_configured:
-            v6_path = self.dhcp6.path or os.path.join(directory, self.DEFAULT_V6_NAME)
-            self.dhcp6.save(v6_path)
-            written.append(v6_path)
+        for cfg, path in self.save_targets(directory):
+            cfg.save(path)
+            written.append(path)
 
         self.directory = directory
         return written

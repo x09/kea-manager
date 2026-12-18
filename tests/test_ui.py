@@ -1,0 +1,363 @@
+"""Проверки реальных Tk-виджетов; без дисплея пропускаются.
+
+Запуск на Linux: xvfb-run -a python3 -m unittest discover -s tests
+"""
+
+import os
+import tempfile
+import time
+import csv
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch, Mock
+
+from kea_manager.model import DhcpConfig, KeaProject
+from kea_manager.util import settings
+
+
+class TestEditorUI(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import tkinter as tk
+        except ImportError:
+            raise unittest.SkipTest("tkinter недоступен")
+        try:
+            root = tk.Tk()
+        except tk.TclError:
+            raise unittest.SkipTest("Нет дисплея; используйте xvfb-run")
+        root.destroy()
+
+    def setUp(self):
+        from kea_manager import i18n
+        from kea_manager.ui.mainwindow import MainWindow
+        i18n.install("ru")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = patch.dict(os.environ, XDG_CONFIG_HOME=tmp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        settings.save_server(settings.ServerEntry(name="test", kind="file", directory=tmp.name))
+        project = KeaProject(DhcpConfig.new(4), DhcpConfig.new(6))
+        for family in (4, 6):
+            cfg = project.service(family)
+            cidr = "192.0.2.0/24" if family == 4 else "2001:db8::/64"
+            cfg.add_subnet(cidr, 1)
+            network = cfg.add_shared_network("lan")
+            cfg.add_subnet(cidr, 2, shared_network=network)
+        self.app = MainWindow(project)
+        self.addCleanup(self.app.destroy)
+        self.app.active_server_name = "test"
+        self.app.refresh_tree()
+        self.app.update()
+        self.error_patch = patch("tkinter.messagebox.showerror")
+        self.showerror = self.error_patch.start()
+        self.addCleanup(self.error_patch.stop)
+        info_patch = patch("tkinter.messagebox.showinfo")
+        info_patch.start()
+        self.addCleanup(info_patch.stop)
+
+    def select(self, kind, family=6):
+        node = next(node for node, info in self.app.node_info.items()
+                    if info["type"] == kind and info.get("family") == family
+                    and (kind in ("service", "shared_network", "shared_options")
+                         or info.get("shared_network") is not None))
+        self.app.tree.selection_set(node)
+        self.app._on_select()
+        self.app.update()
+        return node
+
+    def test_nested_subnets_are_grouped_for_both_families(self):
+        for family in (4, 6):
+            groups = [n for n, i in self.app.node_info.items()
+                      if i["type"] == "shared_network" and i["family"] == family]
+            self.assertEqual(len(groups), 1)
+            subnets = [n for n, i in self.app.node_info.items()
+                       if i["type"] == "subnet" and i["family"] == family]
+            self.assertEqual(len(subnets), 2)
+            nested = next(n for n in subnets if self.app.node_info[n]["subnet"]["id"] == 2)
+            self.assertEqual(self.app.tree.parent(nested), groups[0])
+
+    def test_delete_nested_subnet_from_child_does_not_delete_root_subnet(self):
+        self.select("reservations")
+        with patch("tkinter.messagebox.askyesno", return_value=True):
+            self.app.delete_selected()
+        cfg = self.app.project.dhcp6
+        self.assertEqual([s["id"] for s in cfg.subnets_in()], [1])
+        self.assertEqual(cfg.subnets_in(cfg.shared_networks()[0]), [])
+
+    def test_add_subnet_in_selected_network(self):
+        self.select("shared_network")
+        with patch("kea_manager.ui.mainwindow._SubnetDialog",
+                   return_value=SimpleNamespace(result={"subnet": "2001:db8:1::/64"})), \
+                patch.object(self.app, "wait_window"):
+            self.app.add_subnet()
+        cfg = self.app.project.dhcp6
+        self.assertEqual([s["id"] for s in cfg.subnets_in()], [1])
+        self.assertEqual([s["id"] for s in cfg.subnets_in(cfg.shared_networks()[0])], [2, 3])
+
+    def test_edit_rejects_id_used_outside_shared_network(self):
+        self.select("subnet")
+        panel = self.app._current_panel
+        panel.id_var.set("1")
+        panel.apply()
+        self.showerror.assert_called_once()
+        self.assertEqual(panel.subnet["id"], 2)
+        panel.id_var.set("3")
+        panel.apply()
+        self.assertEqual(self.app.project.dhcp6.shared_networks()[0]["subnet6"][0]["id"], 3)
+
+    def test_network_create_rename_delete(self):
+        self.select("service", 4)
+        with patch("tkinter.simpledialog.askstring", return_value="new"):
+            self.app.add_shared_network()
+        cfg = self.app.project.dhcp4
+        self.assertEqual([n["name"] for n in cfg.shared_networks()], ["lan", "new"])
+        self.select("shared_network", 4)
+        with patch("tkinter.simpledialog.askstring", return_value="renamed"):
+            self.app.rename_shared_network()
+        self.assertEqual(cfg.shared_networks()[0]["name"], "renamed")
+        self.select("shared_network", 4)
+        with patch("tkinter.messagebox.askyesno", return_value=True):
+            self.app.delete_shared_network()
+        self.assertEqual([n["name"] for n in cfg.shared_networks()], ["new"])
+        self.assertEqual([s["id"] for s in cfg.subnets()], [1])
+
+    def test_ipv6_reservation_dialog_and_table_round_trip(self):
+        from kea_manager.ui.panels import ReservationDialog
+        cfg = self.app.project.dhcp6
+        sub = cfg.subnets_in(cfg.shared_networks()[0])[0]
+        original = {"duid": "00:03:00:01:00:11:22:33:44:55",
+                    "ip-addresses": ["2001:db8::10", "2001:db8::11"],
+                    "prefixes": ["2001:db8:100::/56"], "hostname": "router",
+                    "user-context": {"keep": True}}
+        sub["reservations"] = [original.copy()]
+        self.select("reservations")
+        panel = self.app._current_panel
+        values = panel.tree.item("0", "values")
+        self.assertEqual(values[0], original["duid"])
+        self.assertIn("2001:db8::11", values[1])
+        self.assertIn("2001:db8:100::/56", values[1])
+        dlg = ReservationDialog(self.app, sub["subnet"], 6, initial=original)
+        self.assertEqual(dlg.hw_var.get(), "")
+        self.assertEqual(dlg.duid_var.get(), original["duid"])
+        dlg.ip_var.set("2001:db8:1::10")
+        dlg._ok()
+        self.assertIsNone(dlg.result)
+        self.showerror.assert_called_once()
+        dlg.ip_var.set("2001:db8::12, 2001:db8::13")
+        dlg._ok()
+        cfg.update_reservation(sub, 0, **dlg.result)
+        updated = sub["reservations"][0]
+        self.assertEqual(updated["ip-addresses"], ["2001:db8::12", "2001:db8::13"])
+        self.assertEqual(updated["prefixes"], original["prefixes"])
+        self.assertEqual(updated["user-context"], original["user-context"])
+        self.assertNotIn("ip-address", updated)
+
+    def test_ipv4_reservation_dialog_keeps_single_address(self):
+        from kea_manager.ui.panels import ReservationDialog
+        cfg = self.app.project.dhcp4
+        sub = cfg.subnets_in()[0]
+        entry = cfg.add_reservation(sub, "00:11:22:33:44:55", "192.0.2.10", "host")
+        dlg = ReservationDialog(self.app, sub["subnet"], 4, initial=entry)
+        self.assertEqual(dlg.ip_var.get(), "192.0.2.10")
+        dlg.ip_var.set("192.0.2.11")
+        dlg._ok()
+        cfg.update_reservation(sub, 0, **dlg.result)
+        self.assertEqual(entry["ip-address"], "192.0.2.11")
+        self.assertNotIn("ip-addresses", entry)
+
+    def test_connection_dialog_and_server_use_same_tls_fields(self):
+        from kea_manager.ui.connect import ConnectDialog
+        initial = {"tls": True, "client_cert": "/test/client.pem",
+                   "client_key": "/test/client.key", "ca_cert": "/test/ca.pem"}
+        dlg = ConnectDialog(self.app, initial=initial)
+        self.addCleanup(dlg.destroy)
+        ep = dlg._make_endpoint("127.0.0.1", "8123")
+        server = settings.ServerEntry(name="tls", kind="api", v6_enabled=True,
+                                      host4="127.0.0.1", host6="127.0.0.1",
+                                      port4="8123", port6="8124", **initial)
+        backend = self.app._build_api_backend(server)
+        for endpoint in (ep, backend.ep_v4, backend.ep_v6):
+            client = endpoint.client()
+            self.assertEqual(client.client_cert, initial["client_cert"])
+            self.assertEqual(client.client_key, initial["client_key"])
+            self.assertEqual(client.ca_cert, initial["ca_cert"])
+        self.showerror.assert_not_called()
+
+    def _lease_panel(self, records, family=4):
+        from kea_manager.ui.panels import LeasesPanel
+        with patch("kea_manager.ui.panels.leasemod.read_leases", return_value=records):
+            node = next(node for node, info in self.app.node_info.items()
+                        if info["type"] == "leases" and info["family"] == family)
+            self.app.tree.selection_set(node)
+            self.app.update()  # dispatch the real <<TreeviewSelect>> event once
+            panel = self.app._current_panel
+            self.assertIsInstance(panel, LeasesPanel)
+            self._finish_loading(panel)
+        return panel
+
+    def _finish_loading(self, panel):
+        deadline = time.monotonic() + 3
+        while panel._loading and time.monotonic() < deadline:
+            self.app.update()
+            time.sleep(0.005)
+        self.assertFalse(panel._loading, "lease worker did not complete")
+
+    def _sample_leases(self):
+        from kea_manager.model.leases import LeaseRecord
+        return [LeaseRecord("192.0.2.20", hwaddr="aa:bb:cc:dd:ee:20", hostname="Printer",
+                            subnet_id="2", expire=int(time.time()) + 3600),
+                LeaseRecord("192.0.2.3", hwaddr="aa:bb:cc:dd:ee:03", hostname="Router",
+                            subnet_id="1", expire=int(time.time()) + 3600)]
+
+    def test_lease_filter_sort_and_export_keep_source_identity(self):
+        records = self._sample_leases()
+        panel = self._lease_panel(records)
+        self.assertEqual(panel.tree.get_children(), ("1", "0"))  # numeric IP order
+        panel.search_var.set("PRINTER")
+        self.assertEqual(panel.tree.get_children(), ("0",))
+        panel.tree.selection_set("0")
+        self.assertIs(panel._selected_record(), records[0])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "filtered.csv")
+            with patch("tkinter.filedialog.asksaveasfilename", return_value=path):
+                panel._export()
+            with open(path, encoding="utf-8-sig", newline="") as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual([row["address"] for row in rows], ["192.0.2.20"])
+        self.assertFalse(self.app.dirty)
+        panel.search_var.set("")
+        panel._sort("addr")
+        self.assertEqual(panel.tree.get_children(), ("0", "1"))
+
+    def test_lease_reservation_marks_project_dirty_and_stays_in_shared_network(self):
+        panel = self._lease_panel(self._sample_leases())
+        panel.tree.selection_set("0")
+        result = {"hw_address": "aa:bb:cc:dd:ee:20", "ip_address": "192.0.2.20", "hostname": "Printer"}
+        with patch("kea_manager.ui.panels.ReservationDialog", return_value=SimpleNamespace(result=result)) as dialog, \
+                patch.object(panel, "wait_window"):
+            panel._reserve()
+        self.assertEqual(dialog.call_args.kwargs["initial"]["ip-address"], "192.0.2.20")
+        cfg = self.app.project.dhcp4
+        self.assertEqual(cfg.shared_networks()[0]["subnet4"][0]["reservations"][0]["ip-address"], "192.0.2.20")
+        self.assertFalse(cfg.subnets_in()[0].get("reservations"))
+        self.assertTrue(self.app.dirty)
+        self.assertIn("Сохраните", panel.status_var.get())
+
+    def test_reservation_cancel_does_not_modify_project(self):
+        from kea_manager.model.changes import snapshot
+        panel = self._lease_panel(self._sample_leases())
+        panel.tree.selection_set("0")
+        before = snapshot(self.app.project)
+        with patch("kea_manager.ui.panels.ReservationDialog", return_value=SimpleNamespace(result=None)), \
+                patch.object(panel, "wait_window"):
+            panel._reserve()
+        self.assertEqual(snapshot(self.app.project), before)
+        self.assertFalse(self.app.dirty)
+
+    def test_background_load_error_does_not_leave_stale_leases(self):
+        panel = self._lease_panel(self._sample_leases())
+        with patch("kea_manager.ui.panels.leasemod.read_leases", side_effect=OSError("unavailable")):
+            panel.reload()
+            self._finish_loading(panel)
+        self.assertEqual(panel.tree.get_children(), ())
+        self.assertIn("unavailable", panel.status_var.get())
+        self.assertEqual(str(panel.refresh_button["state"]), "normal")
+
+    def test_destroy_during_load_cancels_callbacks(self):
+        import threading
+        panel = self._lease_panel(self._sample_leases())
+        gate = threading.Event()
+        with patch("kea_manager.ui.panels.leasemod.read_leases", side_effect=lambda *a, **k: (gate.wait(2) and [])):
+            panel.reload()
+            cancelled = panel._cancel_load
+            panel.destroy()
+            self.app._current_panel = None
+            gate.set()
+            self.app.update()
+        self.assertTrue(cancelled.is_set())
+        self.assertIsNone(panel._poll_id)
+
+    def test_preview_is_readonly_and_defaults_to_cancel(self):
+        from kea_manager.ui.changes import ChangesDialog
+        dialog = ChangesDialog(self.app, '-old\n+new\n', "review target", "save")
+        self.assertFalse(dialog.result)
+        self.assertEqual(str(dialog.text["state"]), "disabled")
+        self.assertIn("+new", dialog.text.get("1.0", "end"))
+        dialog.geometry("580x350")
+        self.app.update()
+        self.assertTrue(dialog.confirm_button.winfo_ismapped())
+        bottom = dialog.confirm_button.winfo_rooty() + dialog.confirm_button.winfo_height()
+        self.assertLessEqual(bottom, dialog.winfo_rooty() + dialog.winfo_height())
+        dialog.cancel_button.invoke()
+        self.assertFalse(dialog.result)
+        dialog = ChangesDialog(self.app, "", "review target", "save")
+        dialog.confirm_button.invoke()
+        self.assertTrue(dialog.result)
+
+    def test_cancel_file_review_does_not_write_or_change_backend(self):
+        from kea_manager.model.backend import FileBackend
+        backend = FileBackend("/original")
+        self.app.project.backend = backend
+        self.app._mark_dirty()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(self.app, "_review_changes", return_value=False):
+            self.app._do_save(tmp)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+        self.assertIs(self.app.project.backend, backend)
+        self.assertTrue(self.app.dirty)
+
+    def test_file_save_failure_keeps_dirty_and_previous_baseline(self):
+        from kea_manager.model.changes import snapshot
+        baseline = snapshot(self.app.project)
+        self.app.project.dhcp4.dhcp["valid-lifetime"] = 600
+        self.app._mark_dirty()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(self.app, "_review_changes", return_value=True), \
+                patch.object(self.app.project, "save_dir", side_effect=OSError("read-only")):
+            self.app._do_save(tmp)
+        self.assertTrue(self.app.dirty)
+        self.assertEqual(self.app._saved_configs, baseline)
+        self.showerror.assert_called_once()
+
+    def test_api_review_cancel_failure_and_success_update_baseline_correctly(self):
+        from kea_manager.model.backend import ApiBackend, Endpoint
+        from kea_manager.util.ctrlsocket import ControlSocketError
+        backend = ApiBackend(Endpoint())
+        self.app.project.backend = backend
+        self.app.project.dhcp4.dhcp["valid-lifetime"] = 600
+        self.app._mark_dirty()
+        baseline = self.app._saved_configs
+        with patch.object(self.app, "_review_changes", return_value=False), patch.object(backend, "save") as save:
+            self.app.save()
+            save.assert_not_called()
+        with patch.object(self.app, "_review_changes", return_value=True), \
+                patch.object(backend, "save", side_effect=ControlSocketError("offline")):
+            self.app.save()
+        self.assertIs(self.app._saved_configs, baseline)
+        self.assertTrue(self.app.dirty)
+        with patch.object(self.app, "_review_changes", return_value=True) as review, \
+                patch.object(backend, "save", return_value=["applied"]) as save:
+            self.app.save()
+        self.assertIn('+    "valid-lifetime": 600', review.call_args.args[0])
+        save.assert_called_once_with(self.app.project, write=True)
+        self.assertFalse(self.app.dirty)
+        self.assertEqual(self.app._saved_configs[4]["Dhcp4"]["valid-lifetime"], 600)
+
+    def test_export_api_to_directory_preserves_connection_and_unapplied_edits(self):
+        from kea_manager.model.backend import ApiBackend, Endpoint
+        backend = ApiBackend(Endpoint())
+        self.app.project.backend = backend
+        self.app.project.dhcp4.dhcp["valid-lifetime"] = 600
+        self.app._mark_dirty()
+        baseline = self.app._saved_configs
+        with tempfile.TemporaryDirectory() as tmp, patch.object(self.app, "_review_changes", return_value=True), \
+                patch.object(backend, "save") as save:
+            self.app._do_save(tmp)
+            self.assertTrue((Path(tmp) / "kea-dhcp4.conf").is_file())
+            self.assertTrue((Path(tmp) / "kea-dhcp6.conf").is_file())
+            save.assert_not_called()
+        self.assertIs(self.app.project.backend, backend)
+        self.assertIs(self.app._saved_configs, baseline)
+        self.assertTrue(self.app.dirty)
+        self.assertIsNone(self.app.project.dhcp4.path)
