@@ -392,7 +392,7 @@ class MainWindow(tk.Tk):
         elif t == "ha":
             panel = HaPanel(self.right, on_change=self._mark_dirty)
             self._show_panel(panel)
-            panel.load(cfg)
+            panel.load(cfg, api_backend=self.project.backend if self._is_api else None)
         elif t == "hooks":
             panel = HooksPanel(self.right, on_change=self._mark_dirty)
             self._show_panel(panel)

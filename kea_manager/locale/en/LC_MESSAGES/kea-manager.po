@@ -11,11 +11,17 @@ msgstr "  ● active"
 msgid " (есть и lease6)"
 msgstr " (lease6 present too)"
 
+msgid " (последнее)"
+msgstr " (last known)"
+
 msgid "(без класса)"
 msgstr "(no class)"
 
 msgid "(не задано)"
 msgstr "(not set)"
+
+msgid "API-эндпоинт этой службы не задан."
+msgstr "The API endpoint for this service is not configured."
 
 msgid "CA-сертификат (trust-anchor):"
 msgstr ""
@@ -58,6 +64,9 @@ msgstr ""
 
 msgid "HA настраивается на вкладке «Высокая доступность (HA)»."
 msgstr ""
+
+msgid "HA не настроена."
+msgstr "HA is not configured."
 
 msgid "HA также требует загруженной библиотеки libdhcp_lease_cmds.so для обмена арендами."
 msgstr "HA also requires the libdhcp_lease_cmds.so library loaded for lease sharing."
@@ -176,6 +185,9 @@ msgstr "Version {}"
 msgid "Включить HA (libdhcp_ha.so)"
 msgstr "Enable HA (libdhcp_ha.so)"
 
+msgid "Возраст, с"
+msgstr "Age, s"
+
 msgid "Время аренды, сек (valid-lifetime):"
 msgstr "Lease time, sec (valid-lifetime):"
 
@@ -226,6 +238,9 @@ msgstr "Range 'A - B' or subnet 'A/prefix':"
 
 msgid "Для IPv4 используйте MAC и одиночный ip-address"
 msgstr "For IPv4, use a MAC and a single ip-address"
+
+msgid "Для состояния HA подключитесь по API или настройте локальный UNIX control-socket."
+msgstr "For HA status, connect via API or configure a local UNIX control socket."
 
 msgid "Для файлового сервера измените каталог удалением и повторным добавлением."
 msgstr "For a file server, change the directory by removing and re-adding it."
@@ -434,6 +449,9 @@ msgstr "Server name (shown in the tree):"
 msgid "Назначение"
 msgstr ""
 
+msgid "Настройки HA отличаются от работающей конфигурации. Сохраните изменения или загрузите конфигурацию заново."
+msgstr "HA settings differ from the running configuration. Save your changes or reload the configuration."
+
 msgid "Не задан API-эндпоинт DHCPv6"
 msgstr "DHCPv6 API endpoint is not configured"
 
@@ -470,6 +488,9 @@ msgstr "Invalid domain name: {}"
 msgid "Некорректный JSON: {}"
 msgstr ""
 
+msgid "Некорректный ответ status-get."
+msgstr "Invalid status-get response."
+
 msgid "Некорректный порт: {!r}"
 msgstr "Invalid port: {!r}"
 
@@ -497,8 +518,14 @@ msgstr "Refresh"
 msgid "Обновить сейчас"
 msgstr ""
 
+msgid "Обновить состояние"
+msgstr "Refresh status"
+
 msgid "Обновлено"
 msgstr ""
+
+msgid "Обновлено {}. Опрос каждые 5 с; связь с партнёром — по данным выбранного сервера."
+msgstr "Updated {}. Polling every 5 s; partner connectivity is reported by the selected server."
 
 msgid "Обновлено: {}"
 msgstr ""
@@ -686,6 +713,9 @@ msgstr "Search domain (domain-search)"
 msgid "Показано: {} из {}. {}"
 msgstr "Showing {} of {}. {}"
 
+msgid "Получение состояния HA…"
+msgstr "Retrieving HA status…"
+
 msgid "Порт:"
 msgstr "Port:"
 
@@ -785,6 +815,9 @@ msgstr "Server {!r} already exists. Overwrite its settings?"
 msgid "Сервер вернул ошибку: {}"
 msgstr "Server returned an error: {}"
 
+msgid "Сервер не сообщил однозначное состояние этой HA-группы."
+msgstr "The server did not report an unambiguous status for this HA relationship."
+
 msgid "Сервер отверг конфигурацию:\n{}"
 msgstr "Server rejected the configuration:\n{}"
 
@@ -820,6 +853,12 @@ msgstr "Create reservation…"
 
 msgid "Состояние"
 msgstr "State"
+
+msgid "Состояние HA"
+msgstr "HA state"
+
+msgid "Состояние HA неизвестно: {}"
+msgstr "HA status unknown: {}"
 
 msgid "Состояние:"
 msgstr "State:"
@@ -982,6 +1021,15 @@ msgstr "files: {}"
 
 msgid "— произвольная опция —"
 msgstr "— custom option —"
+
+msgid "● Доступен"
+msgstr "● Available"
+
+msgid "● Неизвестно"
+msgstr "● Unknown"
+
+msgid "● Нет связи"
+msgstr "● No contact"
 
 msgid "● есть несохранённые изменения"
 msgstr "● unsaved changes"

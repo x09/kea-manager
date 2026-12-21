@@ -361,3 +361,96 @@ class TestEditorUI(unittest.TestCase):
         self.assertIs(self.app._saved_configs, baseline)
         self.assertTrue(self.app.dirty)
         self.assertIsNone(self.app.project.dhcp4.path)
+
+    def _ha_panel(self, family=4, backend=True):
+        from kea_manager.ui.panels import HaPanel
+        from kea_manager.model import ha
+        from test_ha_status import config, client_for
+        cfg = self.app.project.service(family)
+        ha.enable_ha(cfg.dhcp).update(config())
+        client = client_for(family)
+        api = SimpleNamespace(ep_v4=Mock(), ep_v6=Mock()) if backend else None
+        if api:
+            api.ep_v4.client.return_value = client
+            api.ep_v6.client.return_value = client
+        panel = HaPanel(self.app.right, on_change=self.app._mark_dirty)
+        self.app._show_panel(panel)
+        panel.load(cfg, api_backend=api)
+        self._finish_ha_poll(panel)
+        return panel, client, api
+
+    def _finish_ha_poll(self, panel):
+        deadline = time.monotonic() + 3
+        while panel.monitor.busy and time.monotonic() < deadline:
+            self.app.update()
+            time.sleep(0.005)
+        self.assertFalse(panel.monitor.busy)
+
+    def test_ha_live_columns_and_v6_endpoint(self):
+        panel, client, api = self._ha_panel(6)
+        self.assertIn('Доступен', panel.tree.set('0', 'online'))
+        self.assertIn('последнее', panel.tree.set('1', 'ha_state'))
+        self.assertEqual(str(panel.tree.set('1', 'age')), '3')
+        self.assertIn('Неизвестно', panel.tree.set('2', 'online'))
+        api.ep_v4.client.assert_not_called()
+        api.ep_v6.client.assert_called_once_with(timeout=5)
+        self.assertFalse(self.app.dirty)
+        self.assertIsNotNone(panel.monitor.after_id)
+
+    def test_ha_failure_clears_green_and_recovers(self):
+        from test_ha_status import client_for
+        panel, client, api = self._ha_panel()
+        client.send_command.side_effect = OSError('connection lost')
+        panel.monitor.refresh()
+        self._finish_ha_poll(panel)
+        self.assertIn('Неизвестно', panel.tree.set('0', 'online'))
+        self.assertIn('connection lost', panel.status_var.get())
+        client.send_command.side_effect = client_for().send_command.side_effect
+        panel.monitor.refresh()
+        self._finish_ha_poll(panel)
+        self.assertIn('Доступен', panel.tree.set('0', 'online'))
+
+    def test_ha_edit_invalidates_status_and_preserves_selection_on_poll(self):
+        panel, client, api = self._ha_panel()
+        panel.tree.selection_set('1')
+        panel.monitor.refresh()
+        self._finish_ha_poll(panel)
+        self.assertEqual(panel.tree.selection(), ('1',))
+        panel.ha0['peers'][1]['url'] = 'https://changed/'
+        panel._refresh_peers()
+        self._finish_ha_poll(panel)
+        self.assertIn('Неизвестно', panel.tree.set('1', 'online'))
+        self.assertIn('отличаются', panel.status_var.get())
+
+    def test_ha_file_mode_without_socket_and_cleanup(self):
+        panel, client, api = self._ha_panel(backend=False)
+        self.assertIn('UNIX', panel.status_var.get())
+        client.send_command.assert_not_called()
+        panel.destroy()
+        self.app._current_panel = None
+        self.assertTrue(panel.monitor.stopped)
+        self.assertIsNone(panel.monitor.after_id)
+
+    def test_ha_close_during_request_stops_followup_and_callbacks(self):
+        import threading
+        panel, client, api = self._ha_panel()
+        entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+        original = client.send_command.side_effect
+        def delayed(command):
+            entered.set()
+            release.wait(2)
+            value = original(command)
+            finished.set()
+            return value
+        client.send_command.reset_mock()
+        client.send_command.side_effect = delayed
+        panel.monitor.refresh()
+        self.assertTrue(entered.wait(1))
+        panel.destroy()
+        self.app._current_panel = None
+        release.set()
+        self.assertTrue(finished.wait(1))
+        self.app.update()
+        self.assertTrue(panel.monitor.stopped)
+        self.assertIsNone(panel.monitor.after_id)
+        self.assertEqual(client.send_command.call_count, 1)

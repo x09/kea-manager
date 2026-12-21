@@ -1070,14 +1070,18 @@ class HaPanel(BasePanel):
 
         ttk.Label(self.body, text=_("Партнёры (peers):")).grid(
             row=2, column=0, sticky="w", **PAD)
-        cols = ("name", "url", "role", "af")
+        cols = ("name", "url", "role", "af", "online", "ha_state", "age")
         self.tree = ttk.Treeview(self.body, columns=cols, show="headings",
+                                 displaycolumns=("name", "online", "ha_state", "role", "age", "url", "af"),
                                  height=6)
         for c, (t, w) in {"name": (_("Имя"), 110), "url": ("URL", 200),
                           "role": (_("Роль"), 90),
-                          "af": ("auto-failover", 100)}.items():
+                          "af": ("auto-failover", 100),
+                          "online": ("Online", 130),
+                          "ha_state": (_("Состояние HA"), 165),
+                          "age": (_("Возраст, с"), 85)}.items():
             self.tree.heading(c, text=t)
-            self.tree.column(c, width=w)
+            self.tree.column(c, width=w, stretch=False)
         self.tree.grid(row=3, column=0, columnspan=2, sticky="nsew", **PAD)
         self.tree.bind("<Double-1>", lambda e: self._edit_peer())
 
@@ -1090,21 +1094,36 @@ class HaPanel(BasePanel):
         ttk.Button(pbtn, text=_("Удалить"), command=self._del_peer).pack(
             fill="x", pady=2)
 
+        scrollbar = ttk.Scrollbar(self.body, orient="horizontal", command=self.tree.xview)
+        scrollbar.grid(row=4, column=0, columnspan=2, sticky="ew")
+        self.tree.configure(xscrollcommand=scrollbar.set)
+        for tag, color in (("online", "#237a38"), ("offline", "#b02b28"), ("unknown", "#65717c")):
+            self.tree.tag_configure(tag, foreground=color)
+        controls = ttk.Frame(self)
+        controls.grid(row=3, column=0, columnspan=3, sticky="ew", **PAD)
+        from .ha_status import HaStatusMonitor
+        self.monitor = HaStatusMonitor(self)
+        ttk.Button(controls, text=_("Обновить состояние"), command=self.monitor.refresh).pack(side="left")
+        self.status_var = tk.StringVar()
+        ttk.Label(self, textvariable=self.status_var, wraplength=650, justify="left").grid(
+            row=4, column=0, columnspan=3, sticky="w", **PAD)
+
         self.hint = ttk.Label(
             self.body,
             text=_("HA также требует загруженной библиотеки "
                  "libdhcp_lease_cmds.so для обмена арендами."),
             foreground="#546e7a", wraplength=460, justify="left")
-        self.hint.grid(row=4, column=0, columnspan=3, sticky="w", **PAD)
+        self.hint.grid(row=5, column=0, columnspan=3, sticky="w", **PAD)
 
         ttk.Button(self.body, text=_("Применить параметры HA"),
                    command=self._apply_meta).grid(
-            row=5, column=0, sticky="w", **PAD)
+            row=6, column=0, sticky="w", **PAD)
 
         self.body.columnconfigure(1, weight=1)
         self.body.rowconfigure(3, weight=1)
 
-    def load(self, cfg: DhcpConfig):
+    def load(self, cfg: DhcpConfig, api_backend=None):
+        self.monitor.backend = api_backend
         self.cfg = cfg
         self.ha0 = hamod.get_ha_config(cfg.dhcp)
         enabled = self.ha0 is not None
@@ -1147,6 +1166,7 @@ class HaPanel(BasePanel):
 
     def _refresh_peers(self):
         self.tree.delete(*self.tree.get_children())
+        self.monitor.restart()
         if not self.ha0:
             return
         for i, p in enumerate(hamod.peers_of(self.ha0)):
@@ -1154,7 +1174,7 @@ class HaPanel(BasePanel):
             af_str = "" if af is None else (_("да") if af else _("нет"))
             self.tree.insert("", "end", iid=str(i), values=(
                 p.get("name", ""), p.get("url", ""),
-                p.get("role", ""), af_str))
+                p.get("role", ""), af_str, _("● Неизвестно"), "—", "—"), tags=("unknown",))
 
     def _apply_meta(self):
         if self.ha0 is None:
@@ -1170,6 +1190,7 @@ class HaPanel(BasePanel):
             self.ha0["this-server-name"] = this_name
         else:
             self.ha0.pop("this-server-name", None)
+        self.monitor.restart()
         self._notify()
 
     def _selected(self) -> Optional[int]:
@@ -1213,6 +1234,32 @@ class HaPanel(BasePanel):
         hamod.remove_peer(self.ha0, idx)
         self._refresh_peers()
         self._notify()
+
+
+    def _render_status(self, statuses):
+        peers = self.ha0.get("peers", []) if self.ha0 else []
+        for i, peer in enumerate(peers):
+            if not self.tree.exists(str(i)):
+                continue
+            status = statuses.get(peer.get("name"))
+            online = status.online if status else None
+            label, tag = ((_("● Доступен"), "online") if online is True else
+                          (_("● Нет связи"), "offline") if online is False else
+                          (_("● Неизвестно"), "unknown"))
+            state = status.state if status and status.state else "—"
+            if status and status.state and status.historical:
+                state += _(" (последнее)")
+            self.tree.set(str(i), "online", label)
+            self.tree.set(str(i), "ha_state", state)
+            self.tree.set(str(i), "age", status.age if status and status.age is not None else "—")
+            self.tree.item(str(i), tags=(tag,))
+
+    def stop_polling(self):
+        self.monitor.stop()
+
+    def destroy(self):
+        self.stop_polling()
+        super().destroy()
 
 
 class PeerDialog(tk.Toplevel):

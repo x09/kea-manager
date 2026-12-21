@@ -11,6 +11,22 @@ import glob
 import os
 
 TRANSLATIONS = {
+    "Состояние HA": "HA state",
+    "Возраст, с": "Age, s",
+    "Обновить состояние": "Refresh status",
+    "● Неизвестно": "● Unknown",
+    "● Доступен": "● Available",
+    "● Нет связи": "● No contact",
+    " (последнее)": " (last known)",
+    "HA не настроена.": "HA is not configured.",
+    "API-эндпоинт этой службы не задан.": "The API endpoint for this service is not configured.",
+    "Для состояния HA подключитесь по API или настройте локальный UNIX control-socket.": "For HA status, connect via API or configure a local UNIX control socket.",
+    "Получение состояния HA…": "Retrieving HA status…",
+    "Состояние HA неизвестно: {}": "HA status unknown: {}",
+    "Обновлено {}. Опрос каждые 5 с; связь с партнёром — по данным выбранного сервера.": "Updated {}. Polling every 5 s; partner connectivity is reported by the selected server.",
+    "Некорректный ответ status-get.": "Invalid status-get response.",
+    "Сервер не сообщил однозначное состояние этой HA-группы.": "The server did not report an unambiguous status for this HA relationship.",
+    "Настройки HA отличаются от работающей конфигурации. Сохраните изменения или загрузите конфигурацию заново.": "HA settings differ from the running configuration. Save your changes or reload the configuration.",
     "Адрес {} уже зарезервирован в подсети или глобально.": "Address {} is already reserved in this subnet or globally.",
     "Активные": "Active",
     "В аренде нет MAC. Создание IPv4-резервирования по client-id пока не поддерживается.": "The lease has no MAC address. Creating IPv4 reservations by client-id is not supported yet.",
