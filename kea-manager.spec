@@ -1,6 +1,6 @@
 Name:          kea-manager
 Version:       1.0
-Release:       alt2.gitc162419
+Release:       alt3.git5430a17
 License:       %gpl3only
 Group:         System/Configuration/Other
 Source:        %name-v%version.tgz
@@ -69,6 +69,14 @@ chmod 755 %buildroot/%_bindir/kea-manager
 
 
 %changelog
+* Mon Dec 21 2026 Anton Shevtsov <shevtsov.anton@gmail.com> 1.0-alt3.git5430a17
+- Update to upstream snapshot 5430a174d4aa19bff50149199796dde02d897b09.
+- Add live HA Online indicators, HA states and partner status age.
+- Poll in the background every 5 seconds via API/TLS or local UNIX socket.
+- Validate running HA identity; clear stale status on errors or configuration changes.
+- Stop polling on panel closure; handle missing backup status and interrupted communication.
+- Update documentation and translations; extend regression/UI coverage to 149 tests.
+
 * Fri Dec 18 2026 Anton Shevtsov <shevtsov.anton@gmail.com> 1.0-alt2.gitc162419
 - Update to upstream snapshot c16241934f2414c8988d9963e1d5aa5bc163f435.
 - Add shared-networks editing and validate subnet IDs across all networks.
