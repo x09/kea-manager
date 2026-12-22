@@ -1,6 +1,6 @@
 Name:          kea-manager
 Version:       1.0
-Release:       alt4.git7dc3075
+Release:       alt5.gitd1a54ad
 License:       %gpl3only
 Group:         System/Configuration/Other
 Source:        %name-v%version.tgz
@@ -69,6 +69,16 @@ chmod 755 %buildroot/%_bindir/kea-manager
 
 
 %changelog
+* Tue Dec 22 2026 Anton Shevtsov <shevtsov.anton@gmail.com> 1.0-alt5.gitd1a54ad
+- Update to upstream snapshot d1a54adb8b6f7b7527764e7b373bc19b052f4803.
+- Stage configuration files and replace atomically; restore files on partial failure.
+- Preserve permissions, ownership and symlinks; retain backups if rollback fails.
+- Validate effective HA TLS settings before file/API saves and validate peer URLs.
+- Require a DHCPv6 endpoint for IPv6 lease requests; remove IPv4 fallback.
+- Apply API configuration in a worker thread with progress and duplicate-run protection.
+- Apply configuration snapshots; preserve later edits and clean up UI callbacks.
+- Update documentation, translations and regression/UI coverage (173 passing tests).
+
 * Tue Dec 22 2026 Anton Shevtsov <shevtsov.anton@gmail.com> 1.0-alt4.git7dc3075
 - Update to upstream snapshot 7dc307509c2b94b75c0de91a6f79629a4895272c.
 - Add global and per-peer HA TLS settings with inheritance and validation.
