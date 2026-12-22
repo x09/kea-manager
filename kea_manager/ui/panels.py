@@ -1103,10 +1103,29 @@ class HaPanel(BasePanel):
         controls.grid(row=3, column=0, columnspan=3, sticky="ew", **PAD)
         from .ha_status import HaStatusMonitor
         self.monitor = HaStatusMonitor(self)
-        ttk.Button(controls, text=_("Обновить состояние"), command=self.monitor.refresh).pack(side="left")
+        self.apply_button = ttk.Button(controls, text=_("Применить параметры HA"),
+                                       command=self._apply_meta)
+        self.apply_button.pack(side="left", padx=(0, 6))
+        self.tls_button = ttk.Button(controls, text=_("Общие TLS-параметры HA…"),
+                                     command=self._edit_tls)
+        self.tls_button.pack(side="left", padx=(0, 6))
+        ttk.Button(controls, text=_("Обновить состояние"),
+                   command=self.monitor.refresh).pack(side="left")
         self.status_var = tk.StringVar()
-        ttk.Label(self, textvariable=self.status_var, wraplength=650, justify="left").grid(
-            row=4, column=0, columnspan=3, sticky="w", **PAD)
+        # A fixed-height text area prevents polling messages from resizing the table.
+        status_frame = ttk.Frame(self)
+        status_frame.grid(row=4, column=0, columnspan=3, sticky="ew", **PAD)
+        status_frame.columnconfigure(0, weight=1)
+        self.status_text = tk.Text(status_frame, height=3, width=1, wrap="word",
+                                   font="TkDefaultFont", relief="flat", borderwidth=0,
+                                   state="disabled", takefocus=False,
+                                   background=ttk.Style(self).lookup("TFrame", "background") or "#d9d9d9")
+        self.status_text.grid(row=0, column=0, sticky="ew")
+        status_scroll = ttk.Scrollbar(status_frame, orient="vertical",
+                                      command=self.status_text.yview)
+        status_scroll.grid(row=0, column=1, sticky="ns")
+        self.status_text.configure(yscrollcommand=status_scroll.set)
+        self.status_var.trace_add("write", self._update_status_text)
 
         self.hint = ttk.Label(
             self.body,
@@ -1115,12 +1134,15 @@ class HaPanel(BasePanel):
             foreground="#546e7a", wraplength=460, justify="left")
         self.hint.grid(row=5, column=0, columnspan=3, sticky="w", **PAD)
 
-        ttk.Button(self.body, text=_("Применить параметры HA"),
-                   command=self._apply_meta).grid(
-            row=6, column=0, sticky="w", **PAD)
-
         self.body.columnconfigure(1, weight=1)
         self.body.rowconfigure(3, weight=1)
+
+    def _update_status_text(self, *_):
+        self.status_text.configure(state="normal")
+        self.status_text.delete("1.0", "end")
+        self.status_text.insert("1.0", self.status_var.get())
+        self.status_text.configure(state="disabled")
+        self.status_text.yview_moveto(0)
 
     def load(self, cfg: DhcpConfig, api_backend=None):
         self.monitor.backend = api_backend
@@ -1139,6 +1161,8 @@ class HaPanel(BasePanel):
 
     def _update_state(self):
         state = "normal" if self.enabled_var.get() else "disabled"
+        self.apply_button.configure(state=state)
+        self.tls_button.configure(state=state)
         for child in self.body.winfo_children():
             try:
                 child.configure(state=state)
@@ -1193,6 +1217,16 @@ class HaPanel(BasePanel):
         self.monitor.restart()
         self._notify()
 
+    def _edit_tls(self):
+        if self.ha0 is None:
+            return
+        dlg = HaTlsDialog(self, self.ha0)
+        self.wait_window(dlg)
+        if dlg.result is not None:
+            hamod.set_peer_tls(self.ha0, dlg.result)
+            self.monitor.restart()
+            self._notify()
+
     def _selected(self) -> Optional[int]:
         sel = self.tree.selection()
         return int(sel[0]) if sel else None
@@ -1200,12 +1234,12 @@ class HaPanel(BasePanel):
     def _add_peer(self):
         if self.ha0 is None:
             return
-        dlg = PeerDialog(self, self.mode_var.get())
+        dlg = PeerDialog(self, self.mode_var.get(), ha_config=self.ha0)
         self.wait_window(dlg)
         if dlg.result:
             r = dlg.result
             hamod.add_peer(self.ha0, r["name"], r["url"], r["role"],
-                           r.get("auto_failover"))
+                           r.get("auto_failover"), tls=r.get("tls"))
             self._refresh_peers()
             self._notify()
 
@@ -1218,12 +1252,13 @@ class HaPanel(BasePanel):
             "name": cur.get("name", ""), "url": cur.get("url", ""),
             "role": cur.get("role", ""),
             "auto_failover": cur.get("auto-failover"),
-        })
+            "tls": {key: cur[key] for key in hamod.TLS_KEYS if key in cur},
+        }, ha_config=self.ha0)
         self.wait_window(dlg)
         if dlg.result:
             r = dlg.result
             hamod.update_peer(self.ha0, idx, r["name"], r["url"], r["role"],
-                              r.get("auto_failover"))
+                              r.get("auto_failover"), tls=r.get("tls"))
             self._refresh_peers()
             self._notify()
 
@@ -1262,11 +1297,68 @@ class HaPanel(BasePanel):
         super().destroy()
 
 
+class HaTlsDialog(tk.Toplevel):
+    """Edit TLS defaults of the current HA relationship without changing peers."""
+
+    def __init__(self, master, ha_config):
+        super().__init__(master)
+        self.title(_("Общие TLS-параметры HA"))
+        self.transient(master)
+        self.ha_config = ha_config
+        self.result = None
+        self.tls_vars = {}
+        labels = (_("CA (trust-anchor):"), _("Сертификат (cert-file):"),
+                  _("Закрытый ключ (key-file):"))
+        for i, (key, label) in enumerate(zip(hamod.TLS_KEYS, labels)):
+            ttk.Label(self, text=label).grid(row=i, column=0, sticky="w", **PAD)
+            var = tk.StringVar(value=ha_config.get(key, ""))
+            self.tls_vars[key] = var
+            ttk.Entry(self, textvariable=var, width=48).grid(
+                row=i, column=1, sticky="ew", **PAD)
+        ttk.Label(self, text=_(
+            "Значения для текущей HA-группы. Партнёры наследуют их, если не задали "
+            "собственное значение. Пути относятся к настраиваемому серверу Kea: "
+            "его сертификату и закрытому ключу. CA — файл или каталог. "
+            "Файлы нужно подготовить заранее."), wraplength=560,
+            justify="left").grid(row=3, column=0, columnspan=2, sticky="w", **PAD)
+        ttk.Label(self, text=_(
+            "Пустые поля удаляют общие значения. Настройки отдельных партнёров сохраняются."),
+            wraplength=560, justify="left").grid(row=4, column=0, columnspan=2, sticky="w", **PAD)
+        buttons = ttk.Frame(self)
+        buttons.grid(row=5, column=0, columnspan=2, sticky="e", **PAD)
+        ttk.Button(buttons, text=_("Отмена"), command=self.destroy).pack(side="left", padx=4)
+        ttk.Button(buttons, text="OK", command=self._ok).pack(side="left")
+        self.columnconfigure(1, weight=1)
+        self.bind("<Escape>", lambda event: self.destroy())
+        try:
+            self.wait_visibility()
+            self.grab_set()
+        except tk.TclError:
+            pass
+
+    def _ok(self):
+        values = {key: var.get().strip() for key, var in self.tls_vars.items()
+                  if var.get().strip()}
+        peers = self.ha_config.get("peers", [])
+        # Validate effective values, including per-field overrides and explicit empties.
+        for peer in peers or [{}]:
+            missing = hamod.tls_missing(peer.get("url", ""), peer, values)
+            if missing:
+                messagebox.showerror(_("Ошибка"),
+                    _("TLS: {}. Не заполнено: {}").format(
+                        peer.get("name") or _("Общие TLS-параметры HA"), ", ".join(missing)),
+                    parent=self)
+                return
+        self.result = values
+        self.destroy()
+
+
 class PeerDialog(tk.Toplevel):
     """Диалог добавления/редактирования peer HA."""
 
     def __init__(self, master, mode: str,
-                 initial: Optional[Dict[str, Any]] = None):
+                 initial: Optional[Dict[str, Any]] = None,
+                 ha_config: Optional[Dict[str, Any]] = None):
         super().__init__(master)
         self.title(_("Партнёр HA"))
         self.transient(master)
@@ -1278,6 +1370,7 @@ class PeerDialog(tk.Toplevel):
         self.mode = mode
         self.result: Optional[Dict[str, Any]] = None
         initial = initial or {}
+        self.ha_config = ha_config or {}
 
         ttk.Label(self, text=_("Имя (name):")).grid(row=0, column=0, sticky="w", **PAD)
         self.name_var = tk.StringVar(value=initial.get("name", ""))
@@ -1305,11 +1398,65 @@ class PeerDialog(tk.Toplevel):
                      values=[_("(не задано)"), _("да"), _("нет")],
                      state="readonly", width=25).grid(row=3, column=1, **PAD)
 
+        self.tls_frame = ttk.LabelFrame(self, text=_("TLS для HA"))
+        self.tls_frame.grid(row=4, column=0, columnspan=2, sticky="ew", **PAD)
+        self.tls_vars = {}
+        self.tls_inherit = {}
+        self.tls_entries = {}
+        tls = initial.get("tls", {})
+        labels = (_("CA (trust-anchor):"), _("Сертификат (cert-file):"),
+                  _("Закрытый ключ (key-file):"))
+        for i, (key, label) in enumerate(zip(hamod.TLS_KEYS, labels)):
+            ttk.Label(self.tls_frame, text=label).grid(row=i, column=0, sticky="w", **PAD)
+            self.tls_vars[key] = tk.StringVar(value=tls.get(key, ""))
+            self.tls_inherit[key] = tk.BooleanVar(value=key not in tls)
+            entry = ttk.Entry(self.tls_frame, textvariable=self.tls_vars[key], width=40)
+            entry.grid(row=i, column=1, sticky="ew", **PAD)
+            self.tls_entries[key] = entry
+            ttk.Checkbutton(self.tls_frame, text=_("Наследовать из настроек HA"),
+                            variable=self.tls_inherit[key],
+                            command=self._update_tls).grid(row=i, column=2, **PAD)
+        self.tls_frame.columnconfigure(1, weight=1)
+        ttk.Label(self.tls_frame, text=_(
+            "Пути на настраиваемом сервере Kea. Сертификат и ключ — этого сервера, "
+            "не партнёра. Файлы должны быть созданы заранее; они не загружаются. "
+            "CA может быть файлом или каталогом."),
+            wraplength=580, justify="left").grid(row=3, column=0, columnspan=3, sticky="w", **PAD)
+        self.tls_status = tk.StringVar()
+        ttk.Label(self.tls_frame, textvariable=self.tls_status, wraplength=580,
+                  justify="left").grid(row=4, column=0, columnspan=3, sticky="w", **PAD)
+        self.url_var.trace_add("write", lambda *_: self._update_tls())
+        for var in self.tls_vars.values():
+            var.trace_add("write", lambda *_: self._update_tls_status())
+        self._update_tls()
+        self.columnconfigure(1, weight=1)
+
         row = ttk.Frame(self)
-        row.grid(row=4, column=0, columnspan=2, sticky="e", **PAD)
+        row.grid(row=5, column=0, columnspan=2, sticky="e", **PAD)
         ttk.Button(row, text="OK", command=self._ok).pack(side="right", padx=4)
         ttk.Button(row, text=_("Отмена"), command=self.destroy).pack(side="right")
         self.bind("<Escape>", lambda e: self.destroy())
+
+    def _tls_values(self):
+        return {key: self.tls_vars[key].get().strip() for key in hamod.TLS_KEYS
+                if not self.tls_inherit[key].get()}
+
+    def _update_tls(self):
+        # Keep overrides when switching URL schemes; explicit empty values matter.
+        for key in hamod.TLS_KEYS:
+            inherited = self.tls_inherit[key].get()
+            self.tls_entries[key].configure(state="disabled" if inherited else "normal")
+        self._update_tls_status()
+
+    def _update_tls_status(self):
+        values = self._tls_values()
+        missing = hamod.tls_missing(self.url_var.get().strip(), values, self.ha_config)
+        inherited = ["{}: {}".format(key, self.ha_config.get(key) or _("(не задано)"))
+                     for key in hamod.TLS_KEYS if self.tls_inherit[key].get()]
+        text = _("Общие значения: {}").format("; ".join(inherited)) if inherited else ""
+        if missing:
+            text += "\n" + _("Для TLS заполните: {}").format(", ".join(missing))
+        self.tls_status.set(text.strip())
 
     @staticmethod
     def _af_to_str(val):
@@ -1340,8 +1487,14 @@ class PeerDialog(tk.Toplevel):
         if not ok:
             messagebox.showerror(_("Ошибка"), msg, parent=self)
             return
+        tls = self._tls_values()
+        missing = hamod.tls_missing(url, tls, self.ha_config)
+        if missing:
+            messagebox.showerror(_("Ошибка"),
+                                 _("Для TLS заполните: {}").format(", ".join(missing)), parent=self)
+            return
         self.result = {"name": name, "url": url, "role": role,
-                       "auto_failover": self._af_from_str()}
+                       "auto_failover": self._af_from_str(), "tls": tls}
         self.destroy()
 
 
@@ -1580,10 +1733,12 @@ class HooksPanel(BasePanel):
         self.tree.column("load", width=80, anchor="center")
         self.tree.column("name", width=190)
         self.tree.column("desc", width=210)
-        self.tree.column("params", width=80, anchor="center")
+        self.tree.column("params", width=220, anchor="w")
         self.tree.grid(row=3, column=0, columnspan=2, sticky="nsew", **PAD)
         self.tree.bind("<Button-1>", self._on_click)
         self.tree.bind("<Double-1>", lambda e: self._edit_params())
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self._show_requirements())
+        self.tree.tag_configure("invalid", foreground="#b02b28")
 
         btns = ttk.Frame(self)
         btns.grid(row=3, column=2, sticky="n", **PAD)
@@ -1599,6 +1754,9 @@ class HooksPanel(BasePanel):
                   foreground="#546e7a").grid(
             row=4, column=0, columnspan=3, sticky="w", **PAD)
 
+        self.requirements_var = tk.StringVar()
+        ttk.Label(self, textvariable=self.requirements_var, wraplength=620,
+                  justify="left").grid(row=5, column=0, columnspan=3, sticky="w", **PAD)
         self.columnconfigure(0, weight=1)
         self.rowconfigure(3, weight=1)
 
@@ -1622,6 +1780,7 @@ class HooksPanel(BasePanel):
         return names
 
     def _refresh(self):
+        selected = self._selected()
         self.tree.delete(*self.tree.get_children())
         if self.cfg is None:
             return
@@ -1633,11 +1792,26 @@ class HooksPanel(BasePanel):
             check = "☑" if loaded else "☐"
             if not applicable:
                 check = "—"  # неактивна (например, D2-хук)
-            has_params = hooksmod.get_parameters(self.cfg.dhcp, name)
-            pstr = _("есть") if has_params else ""
+            entry = hooksmod.find_entry(self.cfg.dhcp, name)
+            issues = hooksmod.parameter_errors(name, entry) if loaded else []
+            pstr = (_("Ошибка: {} ").format("; ".join(issues)) if issues else "") + hooksmod.parameter_requirement(name)
             self.tree.insert("", "end", iid=name,
-                             values=(check, name, desc, pstr))
+                             values=(check, name, desc, pstr),
+                             tags=("invalid",) if issues else ())
+        if selected and self.tree.exists(selected):
+            self.tree.selection_set(selected)
+        self._show_requirements()
         self._update_status()
+
+    def _show_requirements(self):
+        name = self._selected()
+        if not name:
+            self.requirements_var.set("")
+            return
+        entry = hooksmod.find_entry(self.cfg.dhcp, name)
+        issues = hooksmod.parameter_errors(name, entry) if entry else []
+        self.requirements_var.set(name + ": " + hooksmod.parameter_requirement(name)
+                                  + ("\n" + "; ".join(issues) if issues else ""))
 
     def _update_status(self):
         n = len(hooksmod.loaded_hooks(self.cfg.dhcp)) if self.cfg else 0
@@ -1679,6 +1853,12 @@ class HooksPanel(BasePanel):
         else:
             hooksmod.enable(self.cfg.dhcp, name, self.dir_var.get().strip()
                             or hooksmod.DEFAULT_HOOKS_DIR)
+            entry = hooksmod.find_entry(self.cfg.dhcp, name)
+            issues = hooksmod.parameter_errors(name, entry)
+            if issues:
+                messagebox.showinfo(_("Параметры"),
+                    _("{}: {}\nОткройте «Параметры…». До исправления конфигурация не будет сохранена.").format(
+                        name, "; ".join(issues)))
         self._refresh()
         self._notify()
 
@@ -1765,6 +1945,7 @@ class HookParamsDialog(tk.Toplevel):
         except tk.TclError:
             pass
         self.result: Optional[Dict[str, Any]] = None
+        self.hook_name = name
 
         ttk.Label(self, text=_("Параметры библиотеки в формате JSON:")).pack(
             anchor="w", padx=8, pady=(8, 2))
@@ -1776,8 +1957,7 @@ class HookParamsDialog(tk.Toplevel):
 
         ttk.Label(
             self,
-            text=_("Пустой объект {} — без параметров. См. документацию Kea "
-                   "по конкретной библиотеке."),
+            text=hooksmod.parameter_requirement(name),
             foreground="#546e7a", wraplength=420, justify="left").pack(
             anchor="w", padx=8, pady=2)
 
@@ -1792,9 +1972,7 @@ class HookParamsDialog(tk.Toplevel):
         import json as _json
         raw = self.txt.get("1.0", "end").strip()
         if not raw:
-            self.result = {}
-            self.destroy()
-            return
+            raw = "{}"
         try:
             data = _json.loads(raw)
         except _json.JSONDecodeError as exc:
@@ -1806,6 +1984,10 @@ class HookParamsDialog(tk.Toplevel):
             messagebox.showerror(_("Ошибка"),
                                  _("Параметры должны быть JSON-объектом {}"),
                                  parent=self)
+            return
+        issues = hooksmod.parameter_errors(self.hook_name, {"parameters": data})
+        if issues:
+            messagebox.showerror(_("Ошибка"), "\n".join(issues), parent=self)
             return
         self.result = data
         self.destroy()

@@ -81,6 +81,8 @@ class DhcpConfig:
 
     def save(self, path: Optional[str] = None) -> str:
         """Сохранить конфигурацию в файл в формате JSON."""
+        from .hooks import validate_config
+        validate_config(self.dhcp, self.family)
         target = path or self.path
         if not target:
             raise ValueError("Не задан путь для сохранения")
@@ -452,6 +454,9 @@ class KeaProject:
         directory = directory or self.directory
         if not directory:
             raise ValueError("Не задан каталог для сохранения")
+        from .hooks import validate_config
+        for cfg, _path in self.save_targets(directory):
+            validate_config(cfg.dhcp, cfg.family)
         os.makedirs(directory, exist_ok=True)
         written = []
 

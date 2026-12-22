@@ -58,6 +58,153 @@ class TestEditorUI(unittest.TestCase):
         info_patch.start()
         self.addCleanup(info_patch.stop)
 
+    def test_hook_parameter_dialog_requires_fields_but_accepts_ddns_empty_map(self):
+        from kea_manager.ui.panels import HookParamsDialog
+        dialog = HookParamsDialog(self.app, "libdhcp_run_script.so", {})
+        dialog._ok()
+        self.assertIsNone(dialog.result)
+        self.assertTrue(self.showerror.called)
+        dialog.destroy()
+        dialog = HookParamsDialog(self.app, "libdhcp_ddns_tuning.so", {})
+        dialog._ok()
+        self.assertEqual(dialog.result, {})
+
+    def test_hook_list_shows_requirements_and_errors(self):
+        from kea_manager.ui.panels import HooksPanel
+        from kea_manager.model import hooks
+        cfg = self.app.project.dhcp4
+        hooks.enable(cfg.dhcp, "libdhcp_ddns_tuning.so")
+        panel = HooksPanel(self.app.right)
+        self.app._show_panel(panel)
+        panel.load(cfg)
+        self.assertIn("Ошибка", panel.tree.set("libdhcp_ddns_tuning.so", "params"))
+        hooks.set_parameters(cfg.dhcp, "libdhcp_ddns_tuning.so", {})
+        panel._refresh()
+        self.assertNotIn("Ошибка", panel.tree.set("libdhcp_ddns_tuning.so", "params"))
+        self.assertIn("Не требуются", panel.tree.set("libdhcp_lease_cmds.so", "params"))
+        self.assertIn("options", panel.tree.set("libdhcp_flex_option.so", "params"))
+
+    def common_tls_dialog(self, config):
+        from kea_manager.ui.panels import HaTlsDialog
+        dialog = HaTlsDialog(self.app, config)
+        self.addCleanup(lambda: dialog.destroy() if dialog.winfo_exists() else None)
+        return dialog
+
+    def test_common_tls_load_cancel_and_validate_inherited_https(self):
+        from copy import deepcopy
+        from kea_manager.model import ha
+        values = {key: "/etc/kea/" + key for key in ha.TLS_KEYS}
+        config = dict(values, peers=[{"name": "peer", "url": "https://192.0.2.2/"}])
+        original = deepcopy(config)
+        dialog = self.common_tls_dialog(config)
+        self.assertEqual({k: v.get() for k, v in dialog.tls_vars.items()}, values)
+        dialog.tls_vars["key-file"].set("")
+        dialog._ok()
+        self.assertIsNone(dialog.result)
+        self.assertTrue(self.showerror.called)
+        dialog.destroy()
+        self.assertEqual(config, original)
+
+    def test_common_tls_removal_keeps_peer_overrides(self):
+        from kea_manager.model import ha
+        values = {key: "/etc/kea/" + key for key in ha.TLS_KEYS}
+        peer = dict(values, name="peer", url="https://192.0.2.2/")
+        config = dict(values, peers=[peer], **{"require-client-certs": True})
+        dialog = self.common_tls_dialog(config)
+        for var in dialog.tls_vars.values():
+            var.set("")
+        dialog._ok()
+        self.assertEqual(dialog.result, {})
+        ha.set_peer_tls(config, dialog.result)
+        self.assertEqual(config["peers"], [peer])
+        self.assertTrue(config["require-client-certs"])
+        self.assertFalse(any(key in config for key in ha.TLS_KEYS))
+
+    def test_common_tls_partial_defaults_with_peer_override(self):
+        config = {"peers": [{"name": "peer", "url": "https://192.0.2.2/",
+                              "key-file": "/etc/kea/key.pem"}]}
+        dialog = self.common_tls_dialog(config)
+        dialog.tls_vars["trust-anchor"].set("/etc/kea/ca.pem")
+        dialog.tls_vars["cert-file"].set("/etc/kea/cert.pem")
+        dialog._ok()
+        self.assertEqual(set(dialog.result), {"trust-anchor", "cert-file"})
+
+    def test_common_tls_panel_applies_and_partner_inherits_both_families(self):
+        from kea_manager.model import ha
+        from kea_manager.ui.panels import HaTlsDialog
+        for family in (4, 6):
+            panel, _, _ = self._ha_panel(family, backend=False)
+            values = {key: "/remote/" + key for key in ha.TLS_KEYS}
+            def accept(dialog):
+                for key, var in dialog.tls_vars.items():
+                    var.set(values[key])
+                dialog._ok()
+            with patch.object(panel, "wait_window", side_effect=accept):
+                panel._edit_tls()
+            self.assertEqual({k: panel.ha0[k] for k in ha.TLS_KEYS}, values)
+            dialog = self.peer_dialog(ha_config=panel.ha0)
+            dialog._ok()
+            self.assertEqual(dialog.result["tls"], {})
+            with patch.object(panel, "wait_window", side_effect=lambda dlg: dlg.destroy()):
+                panel._edit_tls()
+            self.assertEqual({k: panel.ha0[k] for k in ha.TLS_KEYS}, values)
+
+    def peer_dialog(self, initial=None, ha_config=None):
+        from kea_manager.ui.panels import PeerDialog
+        dialog = PeerDialog(self.app, "hot-standby", initial or {
+            "name": "peer", "url": "https://192.0.2.2:8000/", "role": "standby"
+        }, ha_config=ha_config)
+        self.addCleanup(lambda: dialog.destroy() if dialog.winfo_exists() else None)
+        return dialog
+
+    def test_peer_https_requires_complete_tls(self):
+        from kea_manager.model import ha
+        dialog = self.peer_dialog()
+        dialog._ok()
+        self.assertIsNone(dialog.result)
+        self.assertTrue(self.showerror.called)
+        for key in ha.TLS_KEYS:
+            dialog.tls_inherit[key].set(False)
+            dialog.tls_vars[key].set("/etc/kea/" + key + ".pem")
+        dialog._ok()
+        self.assertEqual(set(dialog.result["tls"]), set(ha.TLS_KEYS))
+
+    def test_peer_tls_inheritance_and_explicit_empty(self):
+        from kea_manager.model import ha
+        defaults = {key: "/etc/kea/" + key for key in ha.TLS_KEYS}
+        dialog = self.peer_dialog(ha_config=defaults)
+        dialog.tls_inherit["key-file"].set(False)
+        dialog._ok()
+        self.assertIsNone(dialog.result)  # Explicit empty overrides global key.
+        dialog.tls_inherit["key-file"].set(True)
+        dialog._ok()
+        self.assertEqual(dialog.result["tls"], {})
+
+    def test_peer_tls_edit_roundtrip_and_scheme_switch(self):
+        from kea_manager.model import ha
+        tls = {key: "/remote/" + key for key in ha.TLS_KEYS}
+        dialog = self.peer_dialog({"name": "peer", "role": "standby",
+                                   "url": "https://192.0.2.2/", "tls": tls})
+        dialog.url_var.set("http://192.0.2.2/")
+        dialog.url_var.set("https://192.0.2.2/")
+        dialog._ok()
+        self.assertEqual(dialog.result["tls"], tls)
+        config = {"peers": []}
+        peer = ha.add_peer(config, "peer", dialog.result["url"], "standby", tls=tls)
+        peer["basic-auth-user"] = "existing"
+        ha.update_peer(config, 0, "peer", "https://192.0.2.2/", "standby", tls={})
+        self.assertEqual(peer["basic-auth-user"], "existing")
+        self.assertFalse(any(key in peer for key in ha.TLS_KEYS))
+
+    def test_peer_http_disables_inherited_tls_with_empty_overrides(self):
+        from kea_manager.model import ha
+        dialog = self.peer_dialog(ha_config={key: "/remote/" + key for key in ha.TLS_KEYS})
+        dialog.url_var.set("http://192.0.2.2/")
+        for key in ha.TLS_KEYS:
+            dialog.tls_inherit[key].set(False)
+        dialog._ok()
+        self.assertEqual(dialog.result["tls"], dict.fromkeys(ha.TLS_KEYS, ""))
+
     def select(self, kind, family=6):
         node = next(node for node, info in self.app.node_info.items()
                     if info["type"] == kind and info.get("family") == family

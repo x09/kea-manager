@@ -23,6 +23,9 @@ msgstr "(not set)"
 msgid "API-эндпоинт этой службы не задан."
 msgstr "The API endpoint for this service is not configured."
 
+msgid "CA (trust-anchor):"
+msgstr "CA (trust-anchor):"
+
 msgid "CA-сертификат (trust-anchor):"
 msgstr ""
 
@@ -46,6 +49,9 @@ msgstr "DHCPv4 and DHCPv6 must listen on different address/port. Username/passwo
 
 msgid "DHCPv6 (необязательно)"
 msgstr "DHCPv6 (optional)"
+
+msgid "DHCP{}: ошибки hook-библиотек:\n{}"
+msgstr "DHCP{}: hook library errors:\n{}"
 
 msgid "DNS-серверы (dns-servers)"
 msgstr "DNS servers (dns-servers)"
@@ -131,14 +137,32 @@ msgstr "Rebind timer, sec (T2):"
 msgid "Renew timer, сек (T1):"
 msgstr "Renew timer, sec (T1):"
 
+msgid "TLS для HA"
+msgstr "TLS for HA"
+
+msgid "TLS: {}. Не заполнено: {}"
+msgstr "TLS: {}. Missing: {}"
+
 msgid "always-send (отправлять всегда)"
 msgstr "always-send"
+
+msgid "high-availability должен содержать объекты HA"
+msgstr "high-availability must contain HA objects"
+
+msgid "hooks-libraries должен быть массивом"
+msgstr "hooks-libraries must be an array"
 
 msgid "kea-manager — редактор конфигурации Kea DHCP"
 msgstr "kea-manager — Kea DHCP configuration editor"
 
 msgid "lease{4,6}-get-page не поддерживается: загрузите hook libdhcp_lease_cmds."
 msgstr "lease{4,6}-get-page not supported: load the libdhcp_lease_cmds hook."
+
+msgid "parameters должен быть JSON-объектом"
+msgstr "parameters must be a JSON object"
+
+msgid "{}: {}\nОткройте «Параметры…». До исправления конфигурация не будет сохранена."
+msgstr "{}: {}\nOpen Parameters. Configuration cannot be saved until corrected."
 
 msgid "Адрес"
 msgstr "Address"
@@ -172,6 +196,9 @@ msgstr ""
 
 msgid "Библиотека {} не настраивается в DHCP-сервере.\n{}"
 msgstr ""
+
+msgid "Библиотека не поддерживает эту службу DHCP"
+msgstr "This library does not support this DHCP service"
 
 msgid "В аренде нет MAC. Создание IPv4-резервирования по client-id пока не поддерживается."
 msgstr "The lease has no MAC address. Creating IPv4 reservations by client-id is not supported yet."
@@ -239,6 +266,9 @@ msgstr "Range 'A - B' or subnet 'A/prefix':"
 msgid "Для IPv4 используйте MAC и одиночный ip-address"
 msgstr "For IPv4, use a MAC and a single ip-address"
 
+msgid "Для TLS заполните: {}"
+msgstr "Complete TLS settings: {}"
+
 msgid "Для состояния HA подключитесь по API или настройте локальный UNIX control-socket."
 msgstr "For HA status, connect via API or configure a local UNIX control socket."
 
@@ -296,6 +326,9 @@ msgstr "Loading leases…"
 msgid "Задайте IP-адрес и/или имя хоста"
 msgstr "Provide an IP address and/or hostname"
 
+msgid "Закрытый ключ (key-file):"
+msgstr "Private key (key-file):"
+
 msgid "Закрыть"
 msgstr "Close"
 
@@ -305,6 +338,9 @@ msgstr "Files written to {}:\n{}\n\nReload the Kea services manually to apply th
 msgid "Записать файлы"
 msgstr "Write files"
 
+msgid "Запись hook должна содержать строку library"
+msgstr "A hook entry must contain a library string"
+
 msgid "Значение"
 msgstr "Value"
 
@@ -313,6 +349,9 @@ msgstr "Value (data):"
 
 msgid "Значение опции не задано"
 msgstr "Option value is not set"
+
+msgid "Значения для текущей HA-группы. Партнёры наследуют их, если не задали собственное значение. Пути относятся к настраиваемому серверу Kea: его сертификату и закрытому ключу. CA — файл или каталог. Файлы нужно подготовить заранее."
+msgstr "Defaults for the current HA relationship. Peers inherit them unless overridden. Paths refer to the Kea server being configured: its certificate and private key. CA is a file or directory. Files must already exist."
 
 msgid "Изменение"
 msgstr "Editing"
@@ -449,6 +488,9 @@ msgstr "Server name (shown in the tree):"
 msgid "Назначение"
 msgstr ""
 
+msgid "Наследовать из настроек HA"
+msgstr "Inherit from HA settings"
+
 msgid "Настройки HA отличаются от работающей конфигурации. Сохраните изменения или загрузите конфигурацию заново."
 msgstr "HA settings differ from the running configuration. Save your changes or reload the configuration."
 
@@ -476,11 +518,17 @@ msgstr "Could not find a unique subnet with ID {}."
 msgid "Не найдено"
 msgstr "Not found"
 
+msgid "Не требуются"
+msgstr "Not required"
+
 msgid "Не удалось подключиться:\n{}"
 msgstr "Failed to connect:\n{}"
 
 msgid "Недоступно"
 msgstr "Unavailable"
+
+msgid "Некорректная структура HA"
+msgstr "Invalid HA structure"
 
 msgid "Некорректное доменное имя: {}"
 msgstr "Invalid domain name: {}"
@@ -497,6 +545,9 @@ msgstr "Invalid port: {!r}"
 msgid "Некорректный порт: {}"
 msgstr "Invalid port: {}"
 
+msgid "Необязательны"
+msgstr "Optional"
+
 msgid "Несохранённые изменения"
 msgstr "Unsaved changes"
 
@@ -508,6 +559,9 @@ msgstr "No servers — “File → Add server…”"
 
 msgid "Новая подсеть"
 msgstr "New subnet"
+
+msgid "Нужен объект parameters: {} (можно пустой)"
+msgstr "parameters: {} is required (may be empty)"
 
 msgid "О программе"
 msgstr "About"
@@ -542,11 +596,29 @@ msgstr "Shared network does not belong to this service"
 msgid "Общая сеть: {}"
 msgstr "Shared network: {}"
 
+msgid "Общие TLS-параметры HA"
+msgstr "HA TLS defaults"
+
+msgid "Общие TLS-параметры HA…"
+msgstr "HA TLS defaults…"
+
+msgid "Общие значения: {}"
+msgstr "Inherited values: {}"
+
 msgid "Общие настройки применены."
 msgstr "General settings applied."
 
 msgid "Общие настройки службы DHCP {}"
 msgstr "General DHCP {} service settings"
+
+msgid "Обязателен parameters: {}; поля необязательны"
+msgstr "parameters: {} required; fields optional"
+
+msgid "Обязательны: {}"
+msgstr "Required: {}"
+
+msgid "Обязательный параметр {}: тип {}"
+msgstr "Required parameter {}: type {}"
 
 msgid "Один или несколько IPv4 через запятую: 192.0.2.1"
 msgstr "One or more IPv4, comma-separated: 192.0.2.1"
@@ -614,6 +686,9 @@ msgstr "Save error"
 msgid "Ошибка: {}"
 msgstr ""
 
+msgid "Ошибка: {} "
+msgstr "Error: {} "
+
 msgid "Ошибки (NAK)"
 msgstr ""
 
@@ -622,6 +697,12 @@ msgstr ""
 
 msgid "Пакеты получено"
 msgstr ""
+
+msgid "Параметр {} должен быть строкой"
+msgstr "Parameter {} must be a string"
+
+msgid "Параметр {} не должен быть пустым"
+msgstr "Parameter {} must not be empty"
 
 msgid "Параметры"
 msgstr ""
@@ -758,8 +839,11 @@ msgstr "Pools"
 msgid "Пулы адресов:"
 msgstr "Address pools:"
 
-msgid "Пустой объект {} — без параметров. См. документацию Kea по конкретной библиотеке."
-msgstr ""
+msgid "Пустые поля удаляют общие значения. Настройки отдельных партнёров сохраняются."
+msgstr "Empty fields remove defaults. Individual peer settings are preserved."
+
+msgid "Пути на настраиваемом сервере Kea. Сертификат и ключ — этого сервера, не партнёра. Файлы должны быть созданы заранее; они не загружаются. CA может быть файлом или каталогом."
+msgstr "Paths on the Kea server being configured. Certificate and key belong to this server, not its partner. Files must already exist; they are not uploaded. CA can be a file or directory."
 
 msgid "Путь к библиотекам сохранён."
 msgstr ""
@@ -823,6 +907,9 @@ msgstr "Server rejected the configuration:\n{}"
 
 msgid "Сервер: {}\nСравнение с последней загруженной или успешно применённой конфигурацией.\nconfig-test → config-set → config-write. Изменения вступят в силу немедленно.\nПрименение IPv4 и IPv6 не является общей транзакцией."
 msgstr "Server: {}\nCompared with the last loaded or successfully applied configuration.\nconfig-test → config-set → config-write. Changes take effect immediately.\nApplying IPv4 and IPv6 is not a single transaction."
+
+msgid "Сертификат (cert-file):"
+msgstr "Certificate (cert-file):"
 
 msgid "Сертификаты TLS (для HTTPS)"
 msgstr ""
@@ -898,6 +985,9 @@ msgstr ""
 
 msgid "Транспорт"
 msgstr "Transport"
+
+msgid "Требования: см. документацию"
+msgstr "Requirements: see documentation"
 
 msgid "Удаление"
 msgstr "Deletion"
@@ -991,9 +1081,6 @@ msgstr "service global settings"
 
 msgid "да"
 msgstr "yes"
-
-msgid "есть"
-msgstr ""
 
 msgid "класс {}"
 msgstr "class {}"

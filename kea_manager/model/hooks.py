@@ -24,6 +24,12 @@
 from __future__ import annotations
 
 import os
+import builtins
+
+
+def _(message):
+    return getattr(builtins, "_", lambda text: text)(message)
+
 from typing import Any, Dict, List, NamedTuple, Optional
 
 
@@ -135,7 +141,7 @@ def set_parameters(dhcp_body: Dict[str, Any], filename: str,
     entry = find_entry(dhcp_body, filename)
     if entry is None:
         return
-    if params:
+    if params is not None:
         entry["parameters"] = params
     else:
         entry.pop("parameters", None)
@@ -156,3 +162,78 @@ def loaded_hooks(dhcp_body: Dict[str, Any]) -> List[str]:
         if isinstance(entry, dict) and entry.get("library"):
             out.append(lib_filename(entry["library"]))
     return out
+
+
+# Verified against ISC Kea-3.2.1 hook loading/configuration sources.
+# Empty parameters and an absent parameters member are NOT equivalent.
+REQUIRED_FIELDS = {
+    "libdhcp_flex_option.so": {"options": list},
+    "libdhcp_run_script.so": {"name": str},
+    "libdhcp_lease_query.so": {"requesters": list},
+    "libdhcp_ha.so": {"high-availability": list},
+}
+REQUIRED_MAP = {"libdhcp_ddns_tuning.so", "libdhcp_ping_check.so"}
+
+
+def parameter_requirement(name):
+    if name in REQUIRED_FIELDS:
+        return _("Обязательны: {}").format(", ".join(REQUIRED_FIELDS[name]))
+    if name in REQUIRED_MAP:
+        return _("Обязателен parameters: {}; поля необязательны")
+    known = known_by_name(name)
+    if not known or name in ("libdhcp_radius.so", "libdhcp_legal_log.so", "libddns_gss_tsig.so"):
+        return _("Требования: см. документацию")
+    return _("Необязательны") if known.has_params else _("Не требуются")
+
+
+def parameter_errors(name, entry):
+    errors = []
+    params = entry.get("parameters")
+    if "parameters" in entry and not isinstance(params, dict):
+        return [_("parameters должен быть JSON-объектом")]
+    if name in REQUIRED_MAP and params is None:
+        return [_("Нужен объект parameters: {} (можно пустой)")]
+    params = params or {}
+    for key, kind in REQUIRED_FIELDS.get(name, {}).items():
+        if key not in params or not isinstance(params[key], kind):
+            errors.append(_("Обязательный параметр {}: тип {}").format(
+                key, "string" if kind is str else "array"))
+        elif key != "options" and not params[key]:
+            errors.append(_("Параметр {} не должен быть пустым").format(key))
+    if name == "libdhcp_ha.so" and isinstance(params.get("high-availability"), list):
+        from .ha import validate_ha
+        for group in params["high-availability"]:
+            if not isinstance(group, dict):
+                errors.append(_("high-availability должен содержать объекты HA"))
+            else:
+                import copy
+                try:
+                    ok, message = validate_ha(copy.deepcopy(group))
+                    if not ok:
+                        errors.append(message)
+                except (TypeError, AttributeError):
+                    errors.append(_("Некорректная структура HA"))
+    for key in {"libdhcp_ddns_tuning.so": ("hostname-expr",),
+                "libdhcp_flex_id.so": ("identifier-expression",)}.get(name, ()):
+        if key in params and not isinstance(params[key], str):
+            errors.append(_("Параметр {} должен быть строкой").format(key))
+    return errors
+
+
+def validate_config(dhcp_body, family):
+    errors = []
+    entries = dhcp_body.get("hooks-libraries", [])
+    if not isinstance(entries, list):
+        raise ValueError(_("hooks-libraries должен быть массивом"))
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("library"), str):
+            errors.append(_("Запись hook должна содержать строку library"))
+            continue
+        name = lib_filename(entry["library"])
+        issues = parameter_errors(name, entry)
+        if name == "libddns_gss_tsig.so" or (family == 6 and name in
+                ("libdhcp_bootp.so", "libdhcp_ping_check.so")):
+            issues.append(_("Библиотека не поддерживает эту службу DHCP"))
+        errors.extend("{}: {}".format(name, issue) for issue in issues)
+    if errors:
+        raise ValueError(_("DHCP{}: ошибки hook-библиотек:\n{}").format(family, "\n".join(errors)))

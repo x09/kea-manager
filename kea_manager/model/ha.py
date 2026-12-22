@@ -61,6 +61,7 @@ ROLES_BY_MODE = {
     MODE_PASSIVE_BACKUP: ["primary", "backup"],
 }
 ALL_ROLES = ["primary", "secondary", "standby", "backup"]
+TLS_KEYS = ("trust-anchor", "cert-file", "key-file")
 
 
 def _lib_matches(entry: Dict[str, Any], suffix: str) -> bool:
@@ -154,16 +155,20 @@ def peers_of(ha0: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def add_peer(ha0: Dict[str, Any], name: str, url: str, role: str,
-             auto_failover: Optional[bool] = None) -> Dict[str, Any]:
+             auto_failover: Optional[bool] = None,
+             tls: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     entry: Dict[str, Any] = {"name": name, "url": url, "role": role}
     if auto_failover is not None:
         entry["auto-failover"] = auto_failover
+    if tls is not None:
+        set_peer_tls(entry, tls)
     peers_of(ha0).append(entry)
     return entry
 
 
 def update_peer(ha0: Dict[str, Any], index: int, name: str, url: str,
-                role: str, auto_failover: Optional[bool] = None) -> Dict[str, Any]:
+                role: str, auto_failover: Optional[bool] = None,
+                tls: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     peers = peers_of(ha0)
     if not (0 <= index < len(peers)):
         raise IndexError(f"Нет peer с индексом {index}")
@@ -175,7 +180,28 @@ def update_peer(ha0: Dict[str, Any], index: int, name: str, url: str,
         p.pop("auto-failover", None)
     else:
         p["auto-failover"] = auto_failover
+    if tls is not None:
+        set_peer_tls(p, tls)
     return p
+
+
+def set_peer_tls(peer: Dict[str, Any], tls: Dict[str, str]) -> None:
+    """Replace TLS overrides only; absent keys inherit, empty strings disable."""
+    for key in TLS_KEYS:
+        if key in tls:
+            peer[key] = tls[key]
+        else:
+            peer.pop(key, None)
+
+
+def tls_missing(url: str, peer: Dict[str, Any], ha0: Dict[str, Any]) -> List[str]:
+    """Require a complete effective TLS tuple, and TLS for HTTPS URLs."""
+    values = {key: peer.get(key, ha0.get(key, "")) for key in TLS_KEYS}
+    present = {key: isinstance(value, str) and bool(value.strip())
+               for key, value in values.items()}
+    if url.startswith("https://") or any(present.values()):
+        return [key for key in TLS_KEYS if not present[key]]
+    return []
 
 
 def remove_peer(ha0: Dict[str, Any], index: int) -> None:

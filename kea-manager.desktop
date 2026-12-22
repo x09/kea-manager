@@ -1,15 +1,15 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Диспетчер KEA DHCP
-Name[en]=KEA Manager
-GenericName=Управление KEA DHCP
-GenericName[en]=KEA DHCP Management
-Comment=Редактор конфигурации служб kea-dhcp4 и kea-dhcp6
-Comment[en]=Kea DHCPv4 / DHCPv6 Configuration Editor
-Exec=/usr/bin/kea-manager
+Name=KEA Manager
+Name[ru]=Диспетчер KEA DHCP
+GenericName[ru]=Управление KEA DHCP
+GenericName=KEA DHCP Management
+Comment[ru]=Редактор конфигурации служб kea-dhcp4 и kea-dhcp6
+Comment=Kea DHCPv4 / DHCPv6 Configuration Editor
+Exec=kea-manager
 Icon=kea-manager
 Terminal=false
-Categories=System;Network;RemoteAccess;
+Categories=System;Network;
 Keywords=dhcp;kea;domain;record;
 StartupNotify=true
