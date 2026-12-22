@@ -161,6 +161,9 @@ msgstr "lease{4,6}-get-page not supported: load the libdhcp_lease_cmds hook."
 msgid "parameters должен быть JSON-объектом"
 msgstr "parameters must be a JSON object"
 
+msgid "{}\nЧасть команд могла быть выполнена. Проверьте состояние сервера перед повтором."
+msgstr "{}\nSome commands may have completed. Check the server state before retrying."
+
 msgid "{}: {}\nОткройте «Параметры…». До исправления конфигурация не будет сохранена."
 msgstr "{}: {}\nOpen Parameters. Configuration cannot be saved until corrected."
 
@@ -650,9 +653,6 @@ msgstr "Default gateway (routers)"
 msgid "Осталось"
 msgstr "Remaining"
 
-msgid "Отклонено сервером"
-msgstr "Rejected by server"
-
 msgid "Отклонённые"
 msgstr "Declined"
 
@@ -673,6 +673,9 @@ msgstr "Could not load leases: {}"
 
 msgid "Ошибка подключения"
 msgstr "Connection error"
+
+msgid "Ошибка применения"
+msgstr "Apply failed"
 
 msgid "Ошибка сервера"
 msgstr "Server error"
@@ -800,6 +803,9 @@ msgstr "Retrieving HA status…"
 msgid "Порт:"
 msgstr "Port:"
 
+msgid "Применение конфигурации"
+msgstr "Applying configuration"
+
 msgid "Применено"
 msgstr "Applied"
 
@@ -823,6 +829,9 @@ msgstr "Forcibly delete lease {} ({})?\n\nThis affects the running Kea service a
 
 msgid "Проверить соединение"
 msgstr "Test connection"
+
+msgid "Проверка конфигурации…"
+msgstr "Checking configuration…"
 
 msgid "Проверка соединения"
 msgstr "Connection test"
@@ -901,9 +910,6 @@ msgstr "Server returned an error: {}"
 
 msgid "Сервер не сообщил однозначное состояние этой HA-группы."
 msgstr "The server did not report an unambiguous status for this HA relationship."
-
-msgid "Сервер отверг конфигурацию:\n{}"
-msgstr "Server rejected the configuration:\n{}"
 
 msgid "Сервер: {}\nСравнение с последней загруженной или успешно применённой конфигурацией.\nconfig-test → config-set → config-write. Изменения вступят в силу немедленно.\nПрименение IPv4 и IPv6 не является общей транзакцией."
 msgstr "Server: {}\nCompared with the last loaded or successfully applied configuration.\nconfig-test → config-set → config-write. Changes take effect immediately.\nApplying IPv4 and IPv6 is not a single transaction."

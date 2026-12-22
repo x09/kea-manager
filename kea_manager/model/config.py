@@ -458,10 +458,11 @@ class KeaProject:
         for cfg, _path in self.save_targets(directory):
             validate_config(cfg.dhcp, cfg.family)
         os.makedirs(directory, exist_ok=True)
+        targets = self.save_targets(directory)
+        jsonc.dump_many([(cfg.root, path) for cfg, path in targets])
         written = []
-
-        for cfg, path in self.save_targets(directory):
-            cfg.save(path)
+        for cfg, path in targets:
+            cfg.path = path
             written.append(path)
 
         self.directory = directory

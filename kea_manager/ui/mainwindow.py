@@ -40,6 +40,8 @@ class MainWindow(tk.Tk):
         self._saved_configs = changes.snapshot(project)
         self.active_server_name: Optional[str] = None
         self.dirty = False
+        self._applying_api = False
+        self._api_after = None
         # соответствие id элемента дерева -> описание узла
         self.node_info: Dict[str, Dict[str, Any]] = {}
         self._current_panel: Optional[tk.Widget] = None
@@ -766,6 +768,8 @@ class MainWindow(tk.Tk):
         return b is not None and getattr(b, "kind", None) == "api"
 
     def save(self):
+        if self._applying_api:
+            return
         if self.project is None:
             messagebox.showinfo(
                 _("Сохранение"), _("Сначала подключитесь к серверу."))
@@ -781,6 +785,8 @@ class MainWindow(tk.Tk):
         self._do_save(directory)
 
     def save_as(self):
+        if self._applying_api:
+            return
         if self.project is None:
             messagebox.showinfo(_("Сохранение"), _("Сначала подключитесь к серверу."))
             return
@@ -795,6 +801,8 @@ class MainWindow(tk.Tk):
         return dialog.result
 
     def _do_save(self, directory: str):
+        if self._applying_api:
+            return
         try:
             diff = changes.file_diff(self.project, directory)
             if not self._review_changes(
@@ -826,6 +834,8 @@ class MainWindow(tk.Tk):
             .format(directory, files))
 
     def _apply_api(self):
+        if self._applying_api:
+            return
         if not self._review_changes(
                 changes.project_diff(self._saved_configs, self.project),
                 _("Сервер: {}\nСравнение с последней загруженной или успешно применённой конфигурацией.\n"
@@ -833,24 +843,62 @@ class MainWindow(tk.Tk):
                   "Применение IPv4 и IPv6 не является общей транзакцией.").format(self.project.backend.describe()),
                 _("Применить на сервер")):
             return
+        import queue
+        import threading
+        from ..model.hooks import validate_config
+        original = self.project
+        pending = KeaProject(original.dhcp4.clone(),
+                             original.dhcp6.clone() if original.dhcp6 else None)
+        backend = original.backend
         try:
-            results = self.project.backend.save(self.project, write=True)
-        except ctrlsocket.CommandError as exc:
-            messagebox.showerror(
-                _("Отклонено сервером"),
-                _("Сервер отверг конфигурацию:\n{}").format(
-                    exc.text or str(exc)))
-            return
-        except ctrlsocket.ControlSocketError as exc:
-            messagebox.showerror(_("Ошибка соединения"), str(exc))
-            return
-        except Exception as exc:  # noqa: BLE001
+            for cfg in (pending.dhcp4, pending.dhcp6):
+                if cfg and (cfg.family == 4 or cfg.configured):
+                    validate_config(cfg.dhcp, cfg.family)
+        except Exception as exc:
             messagebox.showerror(_("Ошибка"), str(exc))
             return
-        self.dirty = False
-        self._saved_configs = changes.snapshot(self.project)
-        self._update_title()
-        messagebox.showinfo(_("Применено"), "\n".join(results))
+        self._applying_api = True
+        progress_window = tk.Toplevel(self)
+        progress_window.title(_("Применение конфигурации"))
+        progress_window.transient(self)
+        progress_window.protocol("WM_DELETE_WINDOW", lambda: None)
+        status = tk.StringVar(value=_("Проверка конфигурации…"))
+        ttk.Label(progress_window, textvariable=status, padding=16).pack()
+        progress_window.grab_set()
+        messages = queue.Queue()
+        def worker():
+            try:
+                result = backend.save(pending, write=True,
+                                      progress=lambda text: messages.put(("progress", text)))
+                messages.put(("done", result))
+            except Exception as exc:
+                messages.put(("error", exc))
+        def receive():
+            self._api_after = None
+            while True:
+                try:
+                    kind, value = messages.get_nowait()
+                except queue.Empty:
+                    self._api_after = self.after(50, receive)
+                    return
+                if kind == "progress":
+                    status.set(value)
+                    continue
+                self._applying_api = False
+                progress_window.grab_release()
+                progress_window.destroy()
+                if kind == "error":
+                    messagebox.showerror(_("Ошибка применения"),
+                        _("{}\nЧасть команд могла быть выполнена. Проверьте состояние сервера перед повтором.").format(value))
+                else:
+                    if self.project is original:
+                        self._saved_configs = changes.snapshot(pending)
+                        self.dirty = changes.snapshot(original) != self._saved_configs
+                        self._update_title()
+                    messagebox.showinfo(_("Применено"), "\n".join(value))
+                return
+        threading.Thread(target=worker, daemon=True).start()
+        self._api_after = self.after(50, receive)
 
     # ----------------------------------------------------------- служебное
     def _mark_dirty(self):
@@ -875,11 +923,19 @@ class MainWindow(tk.Tk):
             self._update_statusbar()
 
     def _confirm_discard(self) -> bool:
+        if self._applying_api:
+            return False
         if not self.dirty:
             return True
         return messagebox.askyesno(
             _("Несохранённые изменения"),
             _("Есть несохранённые изменения. Продолжить без сохранения?"))
+
+    def destroy(self):
+        if self._api_after is not None:
+            self.after_cancel(self._api_after)
+            self._api_after = None
+        super().destroy()
 
     def _on_close(self):
         if self._confirm_discard():

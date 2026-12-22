@@ -84,6 +84,64 @@ class TestEditorUI(unittest.TestCase):
         self.assertIn("Не требуются", panel.tree.set("libdhcp_lease_cmds.so", "params"))
         self.assertIn("options", panel.tree.set("libdhcp_flex_option.so", "params"))
 
+    def test_api_apply_runs_in_worker_and_guards_repeat(self):
+        import threading
+        from kea_manager.model.backend import ApiBackend
+        backend = Mock(spec=ApiBackend)
+        backend.describe.return_value = "test"
+        self.app.project.backend = backend
+        entered, release = threading.Event(), threading.Event()
+        threads = []
+        def save(project, write, progress):
+            threads.append(threading.get_ident())
+            progress("Dhcp4: config-test")
+            entered.set()
+            release.wait(2)
+            return ["OK"]
+        backend.save.side_effect = save
+        timer = []
+        try:
+            with patch.object(self.app, "_review_changes", return_value=True):
+                self.app._apply_api()
+                self.assertTrue(entered.wait(1))
+                self.app._apply_api()
+                self.assertFalse(self.app._confirm_discard())
+            self.app.after(0, lambda: timer.append(True))
+            self.app.update()
+            self.assertTrue(timer)
+            self.assertNotEqual(threads[0], threading.get_ident())
+            self.app.project.dhcp4.dhcp["valid-lifetime"] = 999
+        finally:
+            release.set()
+        deadline = time.monotonic() + 3
+        while self.app._applying_api and time.monotonic() < deadline:
+            self.app.update(); time.sleep(.01)
+        self.assertFalse(self.app._applying_api)
+        self.assertTrue(self.app.dirty)
+        backend.save.assert_called_once()
+
+    def test_api_apply_error_releases_modal_and_keeps_dirty(self):
+        self.app.project.backend = Mock()
+        self.app.project.backend.describe.return_value = "test"
+        self.app.project.backend.save.side_effect = OSError("offline")
+        self.app.dirty = True
+        with patch.object(self.app, "_review_changes", return_value=True):
+            self.app._apply_api()
+        deadline = time.monotonic() + 3
+        while self.app._applying_api and time.monotonic() < deadline:
+            self.app.update(); time.sleep(.01)
+        self.assertFalse(self.app._applying_api)
+        self.assertIsNone(self.app.grab_current())
+        self.assertTrue(self.app.dirty)
+        self.assertTrue(self.showerror.called)
+
+    def wait_api_apply(self):
+        deadline = time.monotonic() + 3
+        while self.app._applying_api and time.monotonic() < deadline:
+            self.app.update()
+            time.sleep(.01)
+        self.assertFalse(self.app._applying_api)
+
     def common_tls_dialog(self, config):
         from kea_manager.ui.panels import HaTlsDialog
         dialog = HaTlsDialog(self.app, config)
@@ -477,17 +535,23 @@ class TestEditorUI(unittest.TestCase):
         baseline = self.app._saved_configs
         with patch.object(self.app, "_review_changes", return_value=False), patch.object(backend, "save") as save:
             self.app.save()
+            self.wait_api_apply()
             save.assert_not_called()
         with patch.object(self.app, "_review_changes", return_value=True), \
                 patch.object(backend, "save", side_effect=ControlSocketError("offline")):
             self.app.save()
+            self.wait_api_apply()
         self.assertIs(self.app._saved_configs, baseline)
         self.assertTrue(self.app.dirty)
         with patch.object(self.app, "_review_changes", return_value=True) as review, \
                 patch.object(backend, "save", return_value=["applied"]) as save:
             self.app.save()
+            self.wait_api_apply()
         self.assertIn('+    "valid-lifetime": 600', review.call_args.args[0])
-        save.assert_called_once_with(self.app.project, write=True)
+        save.assert_called_once()
+        self.assertIsNot(save.call_args.args[0], self.app.project)
+        self.assertEqual(save.call_args.args[0].dhcp4.root, self.app.project.dhcp4.root)
+        self.assertTrue(save.call_args.kwargs["write"])
         self.assertFalse(self.app.dirty)
         self.assertEqual(self.app._saved_configs[4]["Dhcp4"]["valid-lifetime"], 600)
 

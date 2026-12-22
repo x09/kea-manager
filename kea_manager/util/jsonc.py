@@ -152,7 +152,72 @@ def dumps(obj: Any, indent: int = 4) -> str:
 
 def dump(obj: Any, path: str, indent: int = 4, encoding: str = "utf-8") -> None:
     """Записать объект в файл конфигурации в формате JSON."""
-    text = dumps(obj, indent=indent)
-    with open(path, "w", encoding=encoding) as fh:
-        fh.write(text)
-        fh.write("\n")
+    dump_many([(obj, path)], indent=indent, encoding=encoding)
+
+
+def dump_many(items, indent=4, encoding="utf-8"):
+    """Stage all files, then replace; roll back completed replacements on error.
+
+    This is not a crash-atomic transaction across files. Backups survive a
+    failed rollback so recovery remains possible.
+    """
+    import os
+    import stat
+    import tempfile
+    staged, backups, committed = {}, {}, []
+    keep = set()
+    def stage(path, data, metadata):
+        fd, tmp = tempfile.mkstemp(prefix=".kea-manager-", dir=os.path.dirname(path))
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                if metadata:
+                    current = os.fstat(stream.fileno())
+                    if (current.st_uid, current.st_gid) != (metadata.st_uid, metadata.st_gid):
+                        os.fchown(stream.fileno(), metadata.st_uid, metadata.st_gid)
+                    os.fchmod(stream.fileno(), stat.S_IMODE(metadata.st_mode))
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            return tmp
+        except BaseException:
+            os.unlink(tmp)
+            raise
+    try:
+        for obj, filename in items:
+            path = os.path.realpath(filename)
+            if path in staged:
+                raise ValueError("Duplicate configuration destination: " + path)
+            data = (dumps(obj, indent=indent) + "\n").encode(encoding)
+            metadata = None
+            if os.path.exists(path):
+                metadata = os.stat(path)
+                if not stat.S_ISREG(metadata.st_mode):
+                    raise OSError("Not a regular configuration file: " + path)
+                with open(path, "rb") as stream:
+                    backups[path] = stage(path, stream.read(), metadata)
+            else:
+                backups[path] = None
+            staged[path] = stage(path, data, metadata)
+        for path, tmp in staged.items():
+            os.replace(tmp, path)
+            committed.append(path)
+    except BaseException as original:
+        failures = []
+        for path in reversed(committed):
+            backup = backups[path]
+            try:
+                if backup is None:
+                    os.unlink(path)
+                else:
+                    os.replace(backup, path)
+            except OSError:
+                if backup:
+                    keep.add(backup)
+                failures.append(path + ("; backup: " + backup if backup else ""))
+        if failures:
+            raise OSError("Save failed; rollback incomplete: " + "; ".join(failures)) from original
+        raise
+    finally:
+        for tmp in list(staged.values()) + list(backups.values()):
+            if tmp and tmp not in keep and os.path.exists(tmp):
+                os.unlink(tmp)

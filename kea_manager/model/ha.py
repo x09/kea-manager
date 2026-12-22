@@ -221,12 +221,35 @@ def validate_mode(mode: str) -> tuple:
 
 
 def validate_url(url: str) -> tuple:
-    url = (url or "").strip()
-    if not url:
-        return (False, "URL peer не задан")
-    if not (url.startswith("http://") or url.startswith("https://")):
-        return (False, f"URL должен начинаться с http:// или https://: {url!r}")
-    return (True, "")
+    from urllib.parse import urlsplit
+    import ipaddress
+    import re
+    if not isinstance(url, str) or not url or any(c.isspace() or ord(c) < 32 for c in url):
+        return False, "URL peer пуст или содержит пробельные/управляющие символы"
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError("нужны http/https и адрес сервера")
+        if parsed.username is not None or parsed.password is not None or parsed.fragment:
+            raise ValueError("учётные данные и фрагмент в URL не поддерживаются")
+        if parsed.netloc.endswith(":") or (parsed.port is not None and parsed.port == 0):
+            raise ValueError("некорректный порт")
+        host = parsed.hostname
+        if ":" in host:
+            ipaddress.IPv6Address(host)
+        elif re.fullmatch(r"[0-9.]+", host):
+            ipaddress.IPv4Address(host)
+        else:
+            ascii_host = host.rstrip(".").encode("idna").decode("ascii")
+            if len(ascii_host) > 253 or not all(re.fullmatch(
+                    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                    for label in ascii_host.split(".")):
+                raise ValueError("некорректное имя сервера")
+        # Accessing port also detects non-numeric and out-of-range ports.
+        parsed.port
+    except (ValueError, UnicodeError) as exc:
+        return False, "Некорректный URL peer: " + str(exc)
+    return True, ""
 
 
 def validate_role(role: str, mode: str) -> tuple:
@@ -263,6 +286,9 @@ def validate_ha(ha0: Dict[str, Any]) -> tuple:
         ok, msg = validate_url(p.get("url", ""))
         if not ok:
             return (False, f"peer {n!r}: {msg}")
+        missing = tls_missing(p.get("url", ""), p, ha0)
+        if missing:
+            return False, "peer {!r}: для TLS заполните {}".format(n, ", ".join(missing))
         ok, msg = validate_role(p.get("role", ""), mode)
         if not ok:
             return (False, f"peer {n!r}: {msg}")

@@ -134,7 +134,7 @@ class ApiBackend:
     # -- применение конфигурации -----------------------------------------
 
     def _apply_one(self, ep: Endpoint, cfg: DhcpConfig,
-                   write: bool = True, test_first: bool = True) -> str:
+                   write: bool = True, test_first: bool = True, progress=None) -> str:
         client = ep.client(self.timeout)
         rootkey = cfg.rootkey
         # аргумент команды — тело {"Dhcp4": {...}}; передаём весь root,
@@ -143,16 +143,20 @@ class ApiBackend:
 
         if test_first:
             client.send_command("config-test", arguments)
+        if progress:
+            progress(f"{rootkey}: config-set")
         client.send_command("config-set", arguments)
         text = f"{rootkey}: конфигурация применена (config-set)"
         if write:
+            if progress:
+                progress(f"{rootkey}: config-write")
             wresp = client.send_command("config-write")
             wtext = wresp.get("text", "")
             text += f"; сохранена на диск (config-write){': ' + wtext if wtext else ''}"
         return text
 
     def save(self, project: KeaProject,
-             write: bool = True) -> List[str]:
+             write: bool = True, progress=None) -> List[str]:
         """Применить конфигурацию обеих служб на сервер.
 
         Сначала проверяются ВСЕ службы. Ошибка config-test у DHCPv6
@@ -171,8 +175,10 @@ class ApiBackend:
         for _ep, cfg in targets:
             validate_config(cfg.dhcp, cfg.family)
         for ep, cfg in targets:
+            if progress:
+                progress(f"{cfg.rootkey}: config-test")
             ep.client(self.timeout).send_command("config-test", cfg.root)
-        return [self._apply_one(ep, cfg, write=write, test_first=False)
+        return [self._apply_one(ep, cfg, write=write, test_first=False, progress=progress)
                 for ep, cfg in targets]
 
     def describe(self) -> str:
@@ -184,5 +190,9 @@ class ApiBackend:
     # -- аренды через API ------------------------------------------------
 
     def lease_client(self, family: int) -> ctrlsocket.KeaHttpClient:
-        ep = self.ep_v4 if family == 4 else (self.ep_v6 or self.ep_v4)
+        if family not in (4, 6):
+            raise ValueError("Unsupported DHCP family: " + str(family))
+        ep = self.ep_v4 if family == 4 else self.ep_v6
+        if ep is None:
+            raise ctrlsocket.ControlSocketError("Не задан API-эндпоинт DHCPv6")
         return ep.client(self.timeout)

@@ -11,6 +11,11 @@ import glob
 import os
 
 TRANSLATIONS = {
+    "Применение конфигурации": "Applying configuration",
+    "Проверка конфигурации…": "Checking configuration\u2026",
+    "Ошибка применения": "Apply failed",
+    "{}\nЧасть команд могла быть выполнена. Проверьте состояние сервера перед повтором.": "{}\nSome commands may have completed. Check the server state before retrying.",
+
     "Обязательны: {}": "Required: {}",
     "Обязателен parameters: {}; поля необязательны": "parameters: {} required; fields optional",
     "Требования: см. документацию": "Requirements: see documentation",
