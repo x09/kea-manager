@@ -1,6 +1,6 @@
 Name:          kea-manager
 Version:       1.0
-Release:       alt3.git5430a17
+Release:       alt4.git7dc3075
 License:       %gpl3only
 Group:         System/Configuration/Other
 Source:        %name-v%version.tgz
@@ -69,6 +69,16 @@ chmod 755 %buildroot/%_bindir/kea-manager
 
 
 %changelog
+* Tue Dec 22 2026 Anton Shevtsov <shevtsov.anton@gmail.com> 1.0-alt4.git7dc3075
+- Update to upstream snapshot 7dc307509c2b94b75c0de91a6f79629a4895272c.
+- Add global and per-peer HA TLS settings with inheritance and validation.
+- Align HA action buttons and keep status layout stable during polling.
+- Show hook parameter requirements and block invalid file/API saves.
+- Preserve empty parameters objects required by ddns_tuning and ping_check.
+- Validate required hook fields and DHCP family compatibility before writes.
+- Update desktop entry, documentation and English translations.
+- Extend regression and UI coverage to 164 passing tests.
+
 * Mon Dec 21 2026 Anton Shevtsov <shevtsov.anton@gmail.com> 1.0-alt3.git5430a17
 - Update to upstream snapshot 5430a174d4aa19bff50149199796dde02d897b09.
 - Add live HA Online indicators, HA states and partner status age.
