@@ -1,6 +1,6 @@
 Name:          kea-manager
 Version:       1.0
-Release:       alt5.gitd1a54ad
+Release:       alt6.git9fa8422
 License:       %gpl3only
 Group:         System/Configuration/Other
 Source:        %name-v%version.tgz
@@ -69,6 +69,17 @@ chmod 755 %buildroot/%_bindir/kea-manager
 
 
 %changelog
+* Wed Dec 23 2026 Anton Shevtsov <shevtsov.anton@gmail.com> 1.0-alt6.git9fa8422
+- Update to upstream snapshot 9fa8422c3e02995218d07ec1844e256c9a806336.
+- Detect API configuration conflicts, skip unchanged services and guard write retries.
+- Preserve the selected DHCP option and its namespace, code and extra parameters.
+- Pass IPv6 lease types on deletion, including IA_PD; hide the type column for IPv4.
+- Read LFC .1/.2/.completed files in Kea order and retry when files rotate.
+- Deduplicate leases by address across IAID, DUID and lease type changes.
+- Poll statistics in a worker thread; discard stale results and avoid overlapping requests.
+- Limit HTTP(S)/UNIX replies to 16 MiB and bound response time; detect truncated replies.
+- Update README, English translation and regression/UI coverage (203 passing tests).
+
 * Tue Dec 22 2026 Anton Shevtsov <shevtsov.anton@gmail.com> 1.0-alt5.gitd1a54ad
 - Update to upstream snapshot d1a54adb8b6f7b7527764e7b373bc19b052f4803.
 - Stage configuration files and replace atomically; restore files on partial failure.
