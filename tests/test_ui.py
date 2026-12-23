@@ -6,6 +6,7 @@
 import os
 import tempfile
 import time
+import threading
 import csv
 from pathlib import Path
 from types import SimpleNamespace
@@ -572,6 +573,126 @@ class TestEditorUI(unittest.TestCase):
         self.assertIs(self.app._saved_configs, baseline)
         self.assertTrue(self.app.dirty)
         self.assertIsNone(self.app.project.dhcp4.path)
+
+    def _wait_for(self, predicate):
+        deadline = time.monotonic() + 3
+        while not predicate() and time.monotonic() < deadline:
+            self.app.update()
+            time.sleep(0.005)
+        self.assertTrue(predicate())
+
+    def _monitoring_panel(self):
+        from kea_manager.ui.panels import MonitoringPanel
+        with patch.object(MonitoringPanel, "_init_chart"):
+            panel = MonitoringPanel(self.app.right)
+        panel._interval_sec = 0
+        self.app._show_panel(panel)
+        return panel
+
+    def test_monitoring_keeps_event_loop_responsive_and_avoids_duplicate_requests(self):
+        panel = self._monitoring_panel()
+        release, entered = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        worker_ids = []
+        def query(command):
+            worker_ids.append(threading.get_ident())
+            entered.set()
+            release.wait(2)
+            return {"result": 0, "arguments": {"pkt4-received": [[42, "now"]]}}
+        client = Mock()
+        client.send_command.side_effect = query
+        ep = Mock()
+        ep.client.return_value = client
+        backend = SimpleNamespace(kind="api", ep_v4=ep, ep_v6=None)
+        heartbeat = []
+        self.app.after(10, lambda: heartbeat.append(True))
+        start = time.monotonic()
+        panel.load(self.app.project.dhcp4, backend)
+        self.assertLess(time.monotonic() - start, 0.5)
+        self._wait_for(lambda: entered.is_set() and bool(heartbeat))
+        panel._refresh_now()
+        self.assertTrue(panel._loading)
+        self.assertEqual(client.send_command.call_count, 1)
+        self.assertNotEqual(worker_ids[0], threading.get_ident())
+        release.set()
+        self._wait_for(lambda: not panel._loading)
+        self.assertEqual(panel._curr_snapshot.get("pkt4-received"), 42)
+        self.assertEqual(str(panel.refresh_button["state"]), "normal")
+
+    def test_monitoring_ignores_result_from_previous_service(self):
+        panel = self._monitoring_panel()
+        release, finished = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        def old_query(command):
+            release.wait(2)
+            finished.set()
+            return {"result": 0, "arguments": {"pkt4-received": [[10, "old"]]}}
+        ep4, ep6 = Mock(), Mock()
+        ep4.client.return_value.send_command.side_effect = old_query
+        ep6.client.return_value.send_command.return_value = {
+            "result": 0, "arguments": {"pkt6-received": [[99, "new"]]}}
+        backend = SimpleNamespace(kind="api", ep_v4=ep4, ep_v6=ep6)
+        panel.load(self.app.project.dhcp4, backend)
+        self._wait_for(lambda: ep4.client.return_value.send_command.called)
+        panel.load(self.app.project.dhcp6, backend)
+        self._wait_for(lambda: not panel._loading)
+        release.set()
+        self._wait_for(finished.is_set)
+        self.app.update()
+        self.assertEqual(panel._curr_snapshot.get("pkt6-received"), 99)
+        self.assertEqual(panel._curr_snapshot.get("pkt4-received", -1), -1)
+        ep6.client.assert_called_once_with(timeout=8)
+
+    def test_monitoring_destroy_cancels_callbacks_while_worker_finishes(self):
+        panel = self._monitoring_panel()
+        release, finished = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        def query(command):
+            release.wait(2)
+            finished.set()
+            return {"result": 0, "arguments": {}}
+        ep = Mock()
+        ep.client.return_value.send_command.side_effect = query
+        panel.load(self.app.project.dhcp4, SimpleNamespace(kind="api", ep_v4=ep))
+        self._wait_for(lambda: ep.client.return_value.send_command.called)
+        with patch.object(self.app, "report_callback_exception") as callback_error:
+            panel.destroy()
+            release.set()
+            self._wait_for(finished.is_set)
+            self.app.update()
+            callback_error.assert_not_called()
+        self.assertIsNone(panel._result_after)
+        self.assertIsNone(panel._poll_id)
+
+    def test_monitoring_recovers_after_error_and_stops_polling_in_file_mode(self):
+        from kea_manager.util.ctrlsocket import ControlSocketError
+        panel = self._monitoring_panel()
+        ep = Mock()
+        ep.client.return_value.send_command.side_effect = [
+            ControlSocketError("offline"), {"result": 0, "arguments": {}}]
+        panel.load(self.app.project.dhcp4, SimpleNamespace(kind="api", ep_v4=ep))
+        self._wait_for(lambda: not panel._loading)
+        self.assertIn("offline", panel.status_var.get())
+        self.assertEqual(str(panel.refresh_button["state"]), "normal")
+        panel._interval_sec = 10
+        panel._refresh_now()
+        self._wait_for(lambda: not panel._loading)
+        self.assertIsNotNone(panel._poll_id)
+        panel.load(self.app.project.dhcp4, SimpleNamespace(kind="file"))
+        self.assertIsNone(panel._poll_id)
+        self.assertIsNone(panel._curr_snapshot)
+        self.assertIn("только", panel.status_var.get())
+
+    def test_option_dialog_preserves_code_only_and_custom_raw_values(self):
+        from kea_manager.ui.panels import OptionDialog
+        for initial in ({"code": 200, "data": "abcdef"},
+                        {"name": "routers", "space": "vendor-1", "data": "vendor-value"},
+                        {"name": "routers", "csv-format": False, "data": "c0000201"}):
+            dialog = OptionDialog(self.app, 4, initial=initial)
+            dialog._ok()
+            self.assertEqual(dialog.result["name"], initial.get("name", ""))
+            self.assertEqual(dialog.result["data"], initial["data"])
+        self.showerror.assert_not_called()
 
     def _ha_panel(self, family=4, backend=True):
         from kea_manager.ui.panels import HaPanel

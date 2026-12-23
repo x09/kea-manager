@@ -11,6 +11,7 @@ import glob
 import os
 
 TRANSLATIONS = {
+    "Получение статистики…": "Retrieving statistics…",
     "Применение конфигурации": "Applying configuration",
     "Проверка конфигурации…": "Checking configuration\u2026",
     "Ошибка применения": "Apply failed",

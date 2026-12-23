@@ -733,25 +733,33 @@ class TestApiBackend(unittest.TestCase):
         with _FakeKeaHTTP(handler) as srv:
             be = ApiBackend(Endpoint(host="127.0.0.1", port=srv.port))
             proj = be.load()
+            proj.dhcp4.set_global("valid-lifetime", 5000)
             be.save(proj, write=False)
+            self.assertEqual(len(sent), 2)
             for args in sent:
                 self.assertNotIn("hash", args)
 
     def test_apply_sends_test_set_write(self):
         commands = []
+        state = {"Dhcp4": {"subnet4": []}}
 
         def handler(req, auth):
             commands.append(req["command"])
+            if req["command"] == "config-get":
+                return 200, json.dumps({"result": 0, "arguments": state})
+            if req["command"] == "config-set":
+                state.clear()
+                state.update(req["arguments"])
             return 200, json.dumps({"result": 0, "text": "ok"})
 
         with _FakeKeaHTTP(handler) as srv:
             be = ApiBackend(Endpoint(host="127.0.0.1", port=srv.port))
-            from kea_manager.model import DhcpConfig, KeaProject
-            proj = KeaProject(dhcp4=DhcpConfig.new(4))
+            proj = be.load()
+            commands.clear()
             proj.dhcp4.add_subnet("10.0.0.0/24")
             results = be.save(proj, write=True)
-            self.assertEqual(commands, ["config-test", "config-set",
-                                        "config-write"])
+            self.assertEqual(commands, ["config-get", "config-test", "config-get",
+                                        "config-set", "config-get", "config-write"])
             self.assertEqual(len(results), 1)
 
     def test_read_leases_api(self):

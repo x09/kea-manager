@@ -154,29 +154,48 @@ class TestApiPreflight(unittest.TestCase):
     def test_v6_test_failure_does_not_apply_v4(self):
         commands = []
 
-        def handler(req, auth):
-            commands.append(req["command"])
-            if "Dhcp6" in req.get("arguments", {}):
-                return 200, json.dumps({"result": 1, "text": "invalid IPv6 config"})
-            return 200, json.dumps({"result": 0})
+        def handler(family):
+            def respond(req, auth):
+                if req["command"] == "config-get":
+                    return 200, json.dumps({"result": 0, "arguments": {f"Dhcp{family}": {}}})
+                commands.append(req["command"])
+                if family == 6 and req["command"] == "config-test":
+                    return 200, json.dumps({"result": 1, "text": "invalid IPv6 config"})
+                return 200, json.dumps({"result": 0})
+            return respond
 
-        with _FakeKeaHTTP(handler) as server:
-            ep = Endpoint(host="127.0.0.1", port=server.port)
-            backend = ApiBackend(ep, ep)
+        with _FakeKeaHTTP(handler(4)) as server4, _FakeKeaHTTP(handler(6)) as server6:
+            backend = ApiBackend(Endpoint(host="127.0.0.1", port=server4.port),
+                                 Endpoint(host="127.0.0.1", port=server6.port))
+            project = backend.load()
+            for cfg in (project.dhcp4, project.dhcp6):
+                cfg.dhcp["valid-lifetime"] = 600
             with self.assertRaises(ctrlsocket.CommandError):
-                backend.save(KeaProject(DhcpConfig.new(4), DhcpConfig.new(6)))
+                backend.save(project)
         self.assertEqual(commands, ["config-test", "config-test"])
 
     def test_both_families_are_tested_before_set_and_write(self):
         commands = []
 
-        def handler(req, auth):
-            commands.append((req["command"], next(iter(req.get("arguments", {})), None)))
-            return 200, json.dumps({"result": 0})
+        def handler(family):
+            state = {f"Dhcp{family}": {}}
+            def respond(req, auth):
+                if req["command"] == "config-get":
+                    return 200, json.dumps({"result": 0, "arguments": state})
+                commands.append((req["command"], next(iter(req.get("arguments", {})), None)))
+                if req["command"] == "config-set":
+                    state.clear()
+                    state.update(req["arguments"])
+                return 200, json.dumps({"result": 0})
+            return respond
 
-        with _FakeKeaHTTP(handler) as server:
-            ep = Endpoint(host="127.0.0.1", port=server.port)
-            result = ApiBackend(ep, ep).save(KeaProject(DhcpConfig.new(4), DhcpConfig.new(6)))
+        with _FakeKeaHTTP(handler(4)) as server4, _FakeKeaHTTP(handler(6)) as server6:
+            backend = ApiBackend(Endpoint(host="127.0.0.1", port=server4.port),
+                                 Endpoint(host="127.0.0.1", port=server6.port))
+            project = backend.load()
+            for cfg in (project.dhcp4, project.dhcp6):
+                cfg.dhcp["valid-lifetime"] = 600
+            result = backend.save(project)
         self.assertEqual(len(result), 2)
         self.assertEqual(commands, [("config-test", "Dhcp4"), ("config-test", "Dhcp6"),
                                     ("config-set", "Dhcp4"), ("config-write", None),

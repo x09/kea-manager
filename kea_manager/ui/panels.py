@@ -511,12 +511,16 @@ class OptionsPanel(BasePanel):
                   font=("TkDefaultFont", 13, "bold")).grid(
             row=0, column=0, columnspan=2, sticky="w", **PAD)
 
-        cols = ("name", "data", "send")
+        cols = ("name", "space", "code", "data", "send")
         self.tree = ttk.Treeview(self, columns=cols, show="headings", height=10)
         self.tree.heading("name", text=_("Опция"))
+        self.tree.heading("space", text="space")
+        self.tree.heading("code", text="code")
         self.tree.heading("data", text=_("Значение"))
         self.tree.heading("send", text="always-send")
         self.tree.column("name", width=170)
+        self.tree.column("space", width=110)
+        self.tree.column("code", width=60, anchor="center")
         self.tree.column("data", width=210)
         self.tree.column("send", width=90, anchor="center")
         self.tree.grid(row=1, column=0, sticky="nsew", **PAD)
@@ -547,6 +551,8 @@ class OptionsPanel(BasePanel):
         for i, o in enumerate(DhcpConfig.options_of(self.container)):
             self.tree.insert("", "end", iid=str(i), values=(
                 o.get("name", ""),
+                o.get("space", f"dhcp{self.cfg.family}"),
+                o.get("code", ""),
                 o.get("data", ""),
                 _("да") if o.get("always-send") else "",
             ))
@@ -562,8 +568,13 @@ class OptionsPanel(BasePanel):
         self.wait_window(dlg)
         if dlg.result:
             r = dlg.result
-            DhcpConfig.set_option(
-                self.container, r["name"], r["data"], r.get("always_send"))
+            try:
+                DhcpConfig.set_option(
+                    self.container, r["name"], r["data"], r.get("always_send"),
+                    family=self.cfg.family)
+            except ValueError as exc:
+                messagebox.showerror(_("Ошибка"), str(exc), parent=self)
+                return
             self._refresh()
             self._notify()
 
@@ -573,6 +584,7 @@ class OptionsPanel(BasePanel):
             return
         cur = DhcpConfig.options_of(self.container)[idx]
         dlg = OptionDialog(self, self.cfg.family, initial={
+            **cur,
             "name": cur.get("name", ""),
             "data": cur.get("data", ""),
             "always_send": bool(cur.get("always-send")),
@@ -580,12 +592,8 @@ class OptionsPanel(BasePanel):
         self.wait_window(dlg)
         if dlg.result:
             r = dlg.result
-            # если имя не изменилось — set_option обновит существующую запись;
-            # если изменилось — удалим старую и создадим новую
-            if r["name"] != cur.get("name"):
-                DhcpConfig.remove_option(self.container, idx)
-            DhcpConfig.set_option(
-                self.container, r["name"], r["data"], r.get("always_send"))
+            DhcpConfig.update_option(
+                self.container, idx, r["name"], r["data"], r.get("always_send"))
             self._refresh()
             self._notify()
 
@@ -622,7 +630,10 @@ class OptionDialog(tk.Toplevel):
         self.result: Optional[Dict[str, Any]] = None
         initial = initial or {}
 
-        self.catalog = opts.catalog(family)
+        self.option_code = initial.get("code")
+        standard_space = initial.get("space", f"dhcp{family}") == f"dhcp{family}"
+        self.catalog = (opts.catalog(family) if standard_space
+                        and initial.get("csv-format") is not False else [])
         labels = [o.label for o in self.catalog] + [self.CUSTOM]
 
         ttk.Label(self, text=_("Опция:")).grid(row=0, column=0, sticky="w", **PAD)
@@ -661,10 +672,10 @@ class OptionDialog(tk.Toplevel):
 
         # начальное состояние
         init_name = initial.get("name", "")
-        known = opts.find(family, init_name) if init_name else None
+        known = next((o for o in self.catalog if o.name == init_name), None)
         if known:
             self.choice_var.set(known.label)
-        elif init_name:
+        elif init_name or self.option_code is not None:
             self.choice_var.set(self.CUSTOM)
             self.name_var.set(init_name)
         else:
@@ -695,7 +706,7 @@ class OptionDialog(tk.Toplevel):
         odef = self._current_def()
         name = self.name_var.get().strip()
         data = self.data_var.get().strip()
-        if not name:
+        if not name and self.option_code is None:
             messagebox.showerror(_("Ошибка"), _("Не задано имя опции"), parent=self)
             return
         if not data:
@@ -811,6 +822,9 @@ class LeasesPanel(BasePanel):
 
     def load(self, cfg, api_backend=None):
         self.cfg, self.api_backend = cfg, api_backend
+        self.tree.configure(displaycolumns=tuple(
+            column for column in self.tree["columns"]
+            if column != "type" or cfg.family == 6))
         self.lease_path_var.set(leasemod.guess_lease_path(cfg.dhcp, cfg.family) or "")
         self.socket_path_var.set(ctrlsocket.guess_socket_path(cfg.dhcp) or "")
         for widget in (self.lease_label, self.lease_entry, self.socket_label, self.socket_entry):
@@ -996,12 +1010,13 @@ class LeasesPanel(BasePanel):
                       rec.address, rec.identifier)):
             return
 
-        if api is not None:
-            client = api.lease_client(self.cfg.family)
-        else:
-            client = ctrlsocket.KeaControlSocket(sock_path)
         try:
-            text = client.lease_del(self.cfg.family, rec.address)
+            if api is not None:
+                client = api.lease_client(self.cfg.family)
+            else:
+                client = ctrlsocket.KeaControlSocket(sock_path)
+            text = client.lease_del(self.cfg.family, rec.address,
+                                    lease_type=rec.lease_type)
         except ctrlsocket.CommandError as exc:
             if exc.result == ctrlsocket.RESULT_UNSUPPORTED:
                 messagebox.showerror(
@@ -1017,7 +1032,7 @@ class LeasesPanel(BasePanel):
             else:
                 messagebox.showerror(_("Ошибка"), exc.text or str(exc))
             return
-        except ctrlsocket.ControlSocketError as exc:
+        except (ctrlsocket.ControlSocketError, ValueError) as exc:
             messagebox.showerror(_("Ошибка соединения"), str(exc))
             return
 
@@ -2010,6 +2025,10 @@ class MonitoringPanel(BasePanel):
         self.cfg: Optional[DhcpConfig] = None
         self.backend = None  # ApiBackend
         self._poll_id = None  # ID задачи after() для отмены
+        self._result_after = None
+        self._request_cancel = None
+        self._loading = False
+        self._active = False
         self._prev_snapshot: Optional[statmod.Snapshot] = None
         self._curr_snapshot: Optional[statmod.Snapshot] = None
         self._interval_sec = 10  # дефолтный интервал
@@ -2028,8 +2047,9 @@ class MonitoringPanel(BasePanel):
                              values=intervals, state="readonly", width=12)
         combo.pack(side="left", padx=4)
         combo.bind("<<ComboboxSelected>>", lambda e: self._change_interval())
-        ttk.Button(controls, text=_("Обновить сейчас"),
-                   command=self._refresh_now).pack(side="left", padx=4)
+        self.refresh_button = ttk.Button(controls, text=_("Обновить сейчас"),
+                                         command=self._refresh_now)
+        self.refresh_button.pack(side="left", padx=4)
         self.status_var = tk.StringVar()
         ttk.Label(controls, textvariable=self.status_var,
                   foreground="#546e7a").pack(side="left", padx=8)
@@ -2150,14 +2170,24 @@ class MonitoringPanel(BasePanel):
     # -- данные -----------------------------------------------------------
 
     def load(self, cfg: DhcpConfig, backend):
+        self.stop_polling()
         self.cfg = cfg
         self.backend = backend
+        self._prev_snapshot = self._curr_snapshot = None
+        self._chart_rates.clear()
+        if self._chart is not None:
+            self._chart_ax.clear()
+            self._chart_ax.set_title(_("Пакетов/сек"), fontsize=9)
+            self._chart_canvas.draw_idle()
+        self.tree.delete(*self.tree.get_children())
+        for card in (self.card_packets, self.card_addresses, self.card_errors, self.card_top):
+            card._value_label.config(text="—", foreground="")
         # проверка режима API
         if not hasattr(backend, "kind") or backend.kind != "api":
             self._show_not_available()
             return
+        self._active = True
         self._refresh_now()
-        self._schedule_poll()
 
     def _show_not_available(self):
         """Заглушка для файлового режима."""
@@ -2167,30 +2197,60 @@ class MonitoringPanel(BasePanel):
             w._value_label.config(text="—", foreground="#9e9e9e")
 
     def _refresh_now(self):
-        """Получить статистику с сервера и обновить UI."""
-        if self.backend is None or self.cfg is None:
+        """Start one request; only the Tk thread consumes its result."""
+        if not self._active or self._loading or self.backend is None or self.cfg is None:
             return
-        if not hasattr(self.backend, "kind") or self.backend.kind != "api":
+        ep = self.backend.ep_v4 if self.cfg.family == 4 else self.backend.ep_v6
+        if ep is None:
+            self.status_var.set(_("Служба не подключена"))
             return
-        try:
-            # выбираем endpoint в зависимости от семейства
-            ep = (self.backend.ep_v4 if self.cfg.family == 4
-                  else self.backend.ep_v6)
-            if ep is None:
-                self.status_var.set(_("Служба не подключена"))
+        if self._poll_id is not None:
+            self.after_cancel(self._poll_id)
+            self._poll_id = None
+        self._loading = True
+        self.refresh_button.configure(state="disabled")
+        self.status_var.set(_("Получение статистики…"))
+        result_queue = queue.Queue(maxsize=1)
+        cancel = threading.Event()
+        self._request_cancel = cancel
+
+        def worker():
+            if cancel.is_set():
                 return
-            # Endpoint.client() создаёт клиент с правильным TLS/сертификатами
-            client = ep.client(timeout=8)
-            resp = client.send_command("statistic-get-all")
-            metrics = statmod.parse_stat_response(resp)
+            try:
+                import time
+                resp = ep.client(timeout=8).send_command("statistic-get-all")
+                snapshot = statmod.Snapshot(time.time(), statmod.parse_stat_response(resp))
+                result_queue.put((snapshot, None))
+            except Exception as exc:
+                result_queue.put((None, exc))
+
+        def receive():
+            if cancel.is_set() or self._request_cancel is not cancel:
+                return
+            self._result_after = None
+            try:
+                snapshot, error = result_queue.get_nowait()
+            except queue.Empty:
+                self._result_after = self.after(50, receive)
+                return
+            self._loading = False
+            self._request_cancel = None
+            self.refresh_button.configure(state="normal")
             import time
-            self._prev_snapshot = self._curr_snapshot
-            self._curr_snapshot = statmod.Snapshot(time.time(), metrics)
-            self._update_ui()
-            self.status_var.set(_("Обновлено: {}").format(
-                time.strftime("%H:%M:%S")))
-        except Exception as exc:  # noqa: BLE001
-            self.status_var.set(_("Ошибка: {}").format(str(exc)[:60]))
+            try:
+                if error is not None:
+                    raise error
+                self._prev_snapshot = self._curr_snapshot
+                self._curr_snapshot = snapshot
+                self._update_ui()
+                self.status_var.set(_("Обновлено: {}").format(time.strftime("%H:%M:%S")))
+            except Exception as exc:
+                self.status_var.set(_("Ошибка: {}").format(str(exc)[:60]))
+            self._schedule_poll()
+
+        threading.Thread(target=worker, daemon=True).start()
+        self._result_after = self.after(50, receive)
 
     def _update_ui(self):
         """Обновить dashboard и таблицу на основе текущего снимка."""
@@ -2285,17 +2345,30 @@ class MonitoringPanel(BasePanel):
         if self._poll_id is not None:
             self.after_cancel(self._poll_id)
             self._poll_id = None
-        if self._interval_sec > 0:
+        if self._active and not self._loading and self._interval_sec > 0:
             self._poll_id = self.after(self._interval_sec * 1000,
                                        self._do_poll)
 
     def _do_poll(self):
         """Callback автообновления."""
+        self._poll_id = None
         self._refresh_now()
-        self._schedule_poll()
 
     def stop_polling(self):
         """Остановить автообновление (вызывается при переключении панели)."""
+        self._active = False
+        if self._request_cancel is not None:
+            self._request_cancel.set()
+            self._request_cancel = None
+        if self._result_after is not None:
+            self.after_cancel(self._result_after)
+            self._result_after = None
         if self._poll_id is not None:
             self.after_cancel(self._poll_id)
             self._poll_id = None
+        self._loading = False
+        self.refresh_button.configure(state="normal")
+
+    def destroy(self):
+        self.stop_polling()
+        super().destroy()

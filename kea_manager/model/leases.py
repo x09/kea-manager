@@ -14,16 +14,15 @@ kea-dhcp4 и kea-dhcp6 и может расширяться между верс�
     state, user_context, hwtype, hwaddr_source, pool_id
 
 Важные особенности memfile:
-  * Файл дописывается в конец: одна и та же аренда (адрес, а для DHCPv6 —
-    адрес+iaid+lease_type) может встречаться несколько раз. Актуальной
+  * Файл дописывается в конец: один адрес может встречаться несколько раз,
+    в том числе при смене IAID, DUID или типа IPv6-аренды. Актуальной
     является ПОСЛЕДНЯЯ запись.
   * ``expire`` — абсолютное время истечения (Unix timestamp).
   * ``valid_lifetime == 0`` означает удалённую аренду — её нужно исключить.
   * LFC (Lease File Cleanup) периодически пересобирает файл; во время
     работы могут существовать вспомогательные файлы с суффиксами
-    ``.1``/``.2``. Наиболее полный набор получается объединением
-    основного файла и, при наличии, ``<файл>.2`` (готовый результат LFC),
-    с последующей дедупликацией «побеждает последняя запись».
+    ``.1``/``.2``/``.completed``. Читаем ``.completed`` либо ``.2`` + ``.1``,
+    затем основной файл. При ротации во время чтения повторяем снимок.
 
 Модуль использует только стандартную библиотеку.
 """
@@ -31,10 +30,14 @@ kea-dhcp4 и kea-dhcp6 и может расширяться между верс�
 from __future__ import annotations
 
 import csv
+import ipaddress
 import os
+import stat
 import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
+
+from ..util.ctrlsocket import lease_type_name
 
 
 # Состояния аренды Kea
@@ -114,14 +117,11 @@ def _to_int(value: str, default: int = 0) -> int:
 def _dedup_key(row: Dict[str, str], family: int) -> str:
     """Ключ дедупликации записи аренды."""
     addr = (row.get("address") or "").strip()
-    if family == 6:
-        # для DHCPv6 одна и та же запись различается адресом + типом + iaid
-        return "|".join([
-            addr,
-            (row.get("lease_type") or "").strip(),
-            (row.get("iaid") or "").strip(),
-        ])
-    return addr
+    # Kea's memfile storage has a unique address index for both families.
+    try:
+        return str(ipaddress.ip_address(addr))
+    except ValueError:
+        return addr
 
 
 def _row_to_record(row: Dict[str, str], family: int) -> LeaseRecord:
@@ -135,7 +135,7 @@ def _row_to_record(row: Dict[str, str], family: int) -> LeaseRecord:
         subnet_id=(row.get("subnet_id") or "").strip(),
         hostname=(row.get("hostname") or "").strip(),
         state=_to_int(row.get("state"), STATE_DEFAULT),
-        lease_type=(row.get("lease_type") or "").strip(),
+        lease_type=lease_type_name(row.get("lease_type", "0")) if family == 6 else "",
         raw=dict(row),
     )
 
@@ -146,19 +146,30 @@ def _read_csv_rows(path: str) -> List[Dict[str, str]]:
         return [row for row in reader if row.get("address")]
 
 
-def candidate_files(path: str) -> List[str]:
-    """Список файлов для чтения: основной и, при наличии, LFC-файлы.
+def _file_state(path):
+    """Detect renames/replacements, without retrying on ordinary appends."""
+    state = {}
+    for suffix in (".completed", ".2", ".1", ""):
+        name = path + suffix
+        try:
+            info = os.stat(name)
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(info.st_mode):
+            state[name] = (info.st_dev, info.st_ino)
+    return state
 
-    Порядок важен: сначала завершённый LFC-результат (``.2``), затем
-    основной файл — более свежие записи из основного перекрывают старые.
-    """
-    files = []
-    lfc2 = path + ".2"
-    if os.path.isfile(lfc2):
-        files.append(lfc2)
-    if os.path.isfile(path):
-        files.append(path)
-    return files
+
+def _select_files(path, state):
+    completed = path + ".completed"
+    older = [completed] if completed in state else [path + ".2", path + ".1"]
+    return [name for name in older + [path] if name in state]
+
+
+def candidate_files(path: str) -> List[str]:
+    """Kea order: .completed OR (.2, .1), followed by the current file."""
+    path = os.fspath(path)
+    return _select_files(path, _file_state(path))
 
 
 def read_leases(path: str, family: int = 4,
@@ -172,15 +183,26 @@ def read_leases(path: str, family: int = 4,
     Возвращает список актуальных аренд, отсортированный по адресу.
     Бросает FileNotFoundError, если ни одного файла нет.
     """
-    files = candidate_files(path)
-    if not files:
-        raise FileNotFoundError(f"Файл аренд не найден: {path}")
-
-    latest: Dict[str, Dict[str, str]] = {}
-    for fpath in files:
-        for row in _read_csv_rows(fpath):
-            key = _dedup_key(row, family)
-            latest[key] = row  # последняя запись побеждает
+    path = os.fspath(path)
+    for attempt in range(3):
+        before = _file_state(path)
+        files = _select_files(path, before)
+        latest: Dict[str, Dict[str, str]] = {}
+        try:
+            if not files:
+                raise FileNotFoundError(f"Файл аренд не найден: {path}")
+            for fpath in files:
+                for row in _read_csv_rows(fpath):
+                    latest[_dedup_key(row, family)] = row
+        except FileNotFoundError:
+            if attempt == 2:
+                raise
+        else:
+            if before == _file_state(path):
+                break
+        if attempt == 2:
+            raise OSError("Файлы аренд изменились во время чтения. Обновите список.")
+        time.sleep(0.01)
 
     records: List[LeaseRecord] = []
     for row in latest.values():
@@ -225,7 +247,7 @@ def _api_row_to_record(item: Dict[str, Any], family: int) -> "LeaseRecord":
         subnet_id=str(item.get("subnet-id", "")),
         hostname=str(item.get("hostname", "")),
         state=_to_int(item.get("state"), STATE_DEFAULT),
-        lease_type=str(item.get("type", "")),
+        lease_type=lease_type_name(item.get("type", "")) if family == 6 else "",
         raw=dict(item),
     )
 

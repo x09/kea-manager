@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import json
 import socket
+import threading
+import time
 from typing import Any, Dict, List, Optional
 
 # Значения поля result в ответах Kea
@@ -31,10 +33,64 @@ RESULT_SUCCESS = 0
 RESULT_ERROR = 1
 RESULT_UNSUPPORTED = 2
 RESULT_EMPTY = 3
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+
+
+def lease_type_name(value) -> str:
+    """Normalize the numeric memfile and textual API representations."""
+    value = str(value).strip().upper() if value is not None else ""
+    return {"0": "IA_NA", "1": "IA_TA", "2": "IA_PD"}.get(value, value)
 
 
 class ControlSocketError(Exception):
     """Ошибка связи с управляющим сокетом Kea."""
+
+
+class _RequestDeadline:
+    """Bound reads including slow HTTP headers/chunks, not just idle time."""
+
+    def __init__(self, timeout):
+        self.end = time.monotonic() + timeout
+        self.expired = threading.Event()
+        self.sock = None
+        self.timer = threading.Timer(timeout, self._expire)
+        self.timer.daemon = True
+
+    def _expire(self):
+        self.expired.set()
+        if self.sock is not None:
+            try:
+                self.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def check(self):
+        if self.expired.is_set() or time.monotonic() >= self.end:
+            raise ControlSocketError("Превышено время ожидания ответа Kea")
+
+    def attach(self, sock):
+        self.sock = sock
+        self.check()
+        sock.settimeout(max(0.001, self.end - time.monotonic()))
+
+    def __enter__(self):
+        self.timer.start()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.timer.cancel()
+        self.check()
+
+
+def _check_limits(timeout, max_response_bytes):
+    if timeout <= 0:
+        raise ValueError("timeout must be positive")
+    if not isinstance(max_response_bytes, int) or max_response_bytes <= 0:
+        raise ValueError("max_response_bytes must be a positive integer")
+
+
+def _response_too_large(limit):
+    return ControlSocketError(f"Ответ Kea превышает допустимый размер ({limit} байт)")
 
 
 class CommandError(Exception):
@@ -120,13 +176,21 @@ class KeaClientBase:
         except (ControlSocketError, CommandError):
             return False
 
-    def lease_del(self, family: int, ip_address: str) -> str:
+    def lease_del(self, family: int, ip_address: str, lease_type=None) -> str:
         """Удалить аренду по IP-адресу. Возвращает текст ответа Kea.
 
         Бросает CommandError, если аренда не найдена или hook не загружен.
         """
+        if family not in (4, 6):
+            raise ValueError("Unsupported DHCP family: " + str(family))
         cmd = "lease4-del" if family == 4 else "lease6-del"
-        resp = self.send_command(cmd, {"ip-address": ip_address})
+        arguments = {"ip-address": ip_address}
+        if family == 6:
+            value = lease_type_name("IA_NA" if lease_type is None else lease_type)
+            if value not in ("IA_NA", "IA_TA", "IA_PD"):
+                raise ValueError("Неизвестный тип IPv6-аренды: " + str(lease_type))
+            arguments["type"] = value
+        resp = self.send_command(cmd, arguments)
         if resp.get("result") == RESULT_EMPTY:
             raise CommandError(RESULT_EMPTY,
                                resp.get("text", "Аренда не найдена"))
@@ -136,9 +200,12 @@ class KeaClientBase:
 class KeaControlSocket(KeaClientBase):
     """Синхронный клиент unix control-socket Kea."""
 
-    def __init__(self, path: str, timeout: float = 5.0):
+    def __init__(self, path: str, timeout: float = 5.0,
+                 max_response_bytes: int = MAX_RESPONSE_BYTES):
+        _check_limits(timeout, max_response_bytes)
         self.path = path
         self.timeout = timeout
+        self.max_response_bytes = max_response_bytes
 
     def _send_raw(self, payload: str) -> str:
         try:
@@ -146,39 +213,36 @@ class KeaControlSocket(KeaClientBase):
         except AttributeError as exc:  # AF_UNIX недоступен (напр. Windows)
             raise ControlSocketError(
                 "UNIX-сокеты не поддерживаются на этой платформе") from exc
-        sock.settimeout(self.timeout)
         try:
-            try:
+            with _RequestDeadline(self.timeout) as deadline:
+                deadline.attach(sock)
                 sock.connect(self.path)
-            except (FileNotFoundError, ConnectionRefusedError, OSError) as exc:
-                raise ControlSocketError(
-                    f"Не удалось подключиться к сокету {self.path!r}: {exc}"
-                ) from exc
-
-            sock.sendall(payload.encode("utf-8"))
-            # Kea не всегда закрывает соединение сразу; читаем до EOF или
-            # пока не разберём корректный JSON.
-            try:
-                sock.shutdown(socket.SHUT_WR)
-            except OSError:
-                pass
-            chunks: List[bytes] = []
-            while True:
+                sock.sendall(payload.encode("utf-8"))
                 try:
-                    data = sock.recv(65536)
-                except socket.timeout:
-                    break
-                if not data:
-                    break
-                chunks.append(data)
-                buf = b"".join(chunks).decode("utf-8", errors="replace").strip()
-                if buf:
-                    try:
-                        json.loads(buf)
-                        return buf
-                    except json.JSONDecodeError:
-                        continue
-            return b"".join(chunks).decode("utf-8", errors="replace").strip()
+                    sock.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+                body = bytearray()
+                while True:
+                    deadline.check()
+                    data = sock.recv(min(65536, self.max_response_bytes + 1 - len(body)))
+                    if not data:
+                        break
+                    body.extend(data)
+                    if len(body) > self.max_response_bytes:
+                        raise _response_too_large(self.max_response_bytes)
+                    # Kea can keep the connection open after a complete JSON reply.
+                    buf = body.decode("utf-8", errors="replace").strip()
+                    if buf and buf[-1] in "}]":
+                        try:
+                            json.loads(buf)
+                            return buf
+                        except json.JSONDecodeError:
+                            pass
+                return body.decode("utf-8", errors="replace").strip()
+        except OSError as exc:
+            raise ControlSocketError(
+                f"Ошибка связи с сокетом {self.path!r}: {exc}") from exc
         finally:
             sock.close()
 
@@ -203,13 +267,16 @@ class KeaHttpClient(KeaClientBase):
                  path: str = "/",
                  client_cert: Optional[str] = None,
                  client_key: Optional[str] = None,
-                 ca_cert: Optional[str] = None):
+                 ca_cert: Optional[str] = None,
+                 max_response_bytes: int = MAX_RESPONSE_BYTES):
+        _check_limits(timeout, max_response_bytes)
         self.host = host
         self.port = port
         self.use_tls = use_tls
         self.username = username
         self.password = password
         self.timeout = timeout
+        self.max_response_bytes = max_response_bytes
         self.verify = verify
         self.path = path or "/"
         # клиентский сертификат (mutual TLS) — для серверов с cert-required
@@ -257,20 +324,39 @@ class KeaHttpClient(KeaClientBase):
             headers["Authorization"] = auth
 
         try:
-            conn.request("POST", self.path, body=payload.encode("utf-8"),
-                         headers=headers)
-            resp = conn.getresponse()
-            body = resp.read().decode("utf-8", errors="replace")
-            if resp.status == 401:
-                raise ControlSocketError(
-                    "Ошибка авторизации (401): проверьте логин и пароль")
-            if resp.status >= 400:
-                raise ControlSocketError(
-                    f"HTTP {resp.status} {resp.reason}: {body[:200]}")
-            return body.strip()
+            with _RequestDeadline(self.timeout) as deadline:
+                conn.connect()
+                # Keep the socket reference: HTTPConnection may clear conn.sock
+                # for Connection: close while HTTPResponse is still reading it.
+                deadline.attach(conn.sock)
+                conn.request("POST", self.path, body=payload.encode("utf-8"),
+                             headers=headers)
+                resp = conn.getresponse()
+                if resp.status == 401:
+                    raise ControlSocketError(
+                        "Ошибка авторизации (401): проверьте логин и пароль")
+                length = resp.length  # None for chunked or close-delimited replies
+                if length is not None and length > self.max_response_bytes:
+                    raise _response_too_large(self.max_response_bytes)
+                body = bytearray()
+                while True:
+                    deadline.check()
+                    data = resp.read(min(65536, self.max_response_bytes + 1 - len(body)))
+                    if not data:
+                        break
+                    body.extend(data)
+                    if len(body) > self.max_response_bytes:
+                        raise _response_too_large(self.max_response_bytes)
+                if length is not None and len(body) != length:
+                    raise ControlSocketError("Неполный HTTP-ответ Kea")
+                text = body.decode("utf-8", errors="replace")
+                if resp.status >= 400:
+                    raise ControlSocketError(
+                        f"HTTP {resp.status} {resp.reason}: {text[:200]}")
+                return text.strip()
         except ControlSocketError:
             raise
-        except OSError as exc:
+        except (OSError, http.client.HTTPException) as exc:
             raise ControlSocketError(
                 f"Не удалось подключиться к {self.host}:{self.port}: {exc}"
             ) from exc

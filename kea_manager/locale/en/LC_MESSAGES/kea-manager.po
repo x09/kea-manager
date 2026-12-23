@@ -1127,3 +1127,6 @@ msgstr "● No contact"
 msgid "● есть несохранённые изменения"
 msgstr "● unsaved changes"
 
+msgid "Получение статистики…"
+msgstr "Retrieving statistics…"
+

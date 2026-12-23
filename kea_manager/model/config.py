@@ -337,17 +337,42 @@ class DhcpConfig:
 
     @staticmethod
     def set_option(container: Dict[str, Any], name: str, data: str,
-                   always_send: Optional[bool] = None) -> Dict[str, Any]:
-        """Добавить или обновить опцию по имени в option-data контейнера."""
+                   always_send: Optional[bool] = None, *,
+                   family: int = 4) -> Dict[str, Any]:
+        """Добавить/обновить опцию без class-tags в пространстве службы."""
+        if not name:
+            raise ValueError("Не задано имя опции")
+        if family not in (4, 6):
+            raise ValueError("Unsupported DHCP family: " + str(family))
+        space = f"dhcp{family}"
         opts = DhcpConfig.options_of(container)
-        entry = None
-        for o in opts:
-            if o.get("name") == name:
-                entry = o
-                break
-        if entry is None:
-            entry = {"name": name}
-            opts.append(entry)
+        matches = [i for i, o in enumerate(opts)
+                   if o.get("name") == name
+                   and (o.get("space") or space) == space
+                   and not o.get("client-classes")]
+        if len(matches) > 1:
+            raise ValueError("Найдено несколько одинаковых опций. Выберите запись для редактирования.")
+        if matches:
+            index = matches[0]
+        else:
+            opts.append({"name": name})
+            index = len(opts) - 1
+        return DhcpConfig.update_option(container, index, name, data, always_send)
+
+    @staticmethod
+    def update_option(container: Dict[str, Any], index: int, name: str, data: str,
+                      always_send: Optional[bool] = None) -> Dict[str, Any]:
+        """Изменить выбранную запись, сохранив space/code и неизвестные поля."""
+        opts = DhcpConfig.options_of(container)
+        if not 0 <= index < len(opts):
+            raise IndexError(f"Нет опции с индексом {index}")
+        entry = opts[index]
+        if not name and "code" not in entry:
+            raise ValueError("Не задано имя или код опции")
+        if name:
+            entry["name"] = name
+        else:
+            entry.pop("name", None)
         entry["data"] = data
         if always_send is not None:
             if always_send:
