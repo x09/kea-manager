@@ -9,7 +9,12 @@
 Служба `kea-dhcp-ddns` (d2) в этой версии не настраивается и не поддерживается.
 
 <img width="1273" height="769" alt="kea-manager" src="https://github.com/user-attachments/assets/c01934d5-615d-4d7d-bab7-bff1cbbbcd5b" />
-<img width="1438" height="846" alt="изображение" src="https://github.com/user-attachments/assets/f800b454-efa5-4cfd-a55e-32d3b84b41ff" />
+
+<img width="1432" height="846" alt="kea-manager" src="https://github.com/user-attachments/assets/396fcf7f-719a-4e1e-8b17-a342e851095c" />
+
+<img width="1436" height="845" alt="kea-manager HA settings" src="https://github.com/user-attachments/assets/64f726b2-48ef-41e6-af68-cdcb676ed782" />
+
+<!-- <img width="1438" height="846" alt="изображение" src="https://github.com/user-attachments/assets/f800b454-efa5-4cfd-a55e-32d3b84b41ff" /> -->
 
 <!-- <img width="1266" height="771" alt="kea-manager HA" src="https://github.com/user-attachments/assets/7d1bd8d1-d54a-4a02-933e-6d6ff462792e" /> -->
 
