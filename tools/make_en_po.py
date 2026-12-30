@@ -494,7 +494,7 @@ TRANSLATIONS.update({'DHCP-опции резервирования': 'Reservatio
                                                                                'less than valid-lifetime',
  'Должно выполняться min ≤ значение ≤ max: {}': 'Required: min ≤ value ≤ max: {}',
  'Идентификатор клиента *': 'Client identifier *',
- '* Обязательно: заполните ровно одно поле в этом блоке.': '* Required: fill in exactly one field in this group.',
+ '* Обязательно: заполните одно из этих полей.\nДля выбора другого поля очистите заполненное.': '* Required: fill in one of these fields.\nTo choose another field, clear the filled-in field.',
  "DUID и другие ID: hex 01:ab:cd или текст 'client'.": "DUID and other IDs: hex 01:ab:cd or text 'client'.",
  'Необязательные параметры': 'Optional parameters',
  'Для закрепления конкретного IP-адреса укажите его ниже.': 'To reserve a specific IP address, enter it below.',

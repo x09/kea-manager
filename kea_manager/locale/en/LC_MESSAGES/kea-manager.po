@@ -20,8 +20,8 @@ msgstr "(no class)"
 msgid "(не задано)"
 msgstr "(not set)"
 
-msgid "* Обязательно: заполните ровно одно поле в этом блоке."
-msgstr "* Required: fill in exactly one field in this group."
+msgid "* Обязательно: заполните одно из этих полей.\nДля выбора другого поля очистите заполненное."
+msgstr "* Required: fill in one of these fields.\nTo choose another field, clear the filled-in field."
 
 msgid "1 ≤ prefix-len ≤ delegated-len ≤ 128.\nИсключение — более узкий префикс внутри первого выдаваемого префикса.\nОставьте оба поля excluded-* пустыми, чтобы отключить исключение."
 msgstr "1 ≤ prefix-len ≤ delegated-len ≤ 128.\nThe exclusion must be a narrower prefix within the first delegated prefix.\nLeave both excluded-* fields empty to disable exclusion."

@@ -459,31 +459,43 @@ class ReservationDialog(tk.Toplevel):
             identifiers, text=_("Идентификатор клиента *"), foreground="#b00020"))
         identifiers.grid(row=0, column=0, sticky="ew", **PAD)
         identifiers.columnconfigure(1, weight=1)
-        ttk.Label(identifiers, text=_("* Обязательно: заполните ровно одно поле в этом блоке."),
+        ttk.Label(identifiers, text=_("* Обязательно: заполните одно из этих полей.\nДля выбора другого поля очистите заполненное."),
                   wraplength=520).grid(row=0, column=0, columnspan=2, sticky="w", **PAD)
         ttk.Label(identifiers, text=_("MAC-адрес (hw-address):")).grid(
             row=1, column=0, sticky="w", **PAD)
         self.hw_var = tk.StringVar(value=initial.get("hw-address", ""))
         e = inputmask.masked_entry(identifiers, self.hw_var, "mac", width=30)
         e.grid(row=1, column=1, sticky="ew", **PAD)
-        e.focus_set()
+        self.identifier_vars = {"hw-address": self.hw_var}
+        self.identifier_entries = {"hw-address": e}
 
         rownum = 2
         self.duid_var = tk.StringVar(value=initial.get("duid", ""))
         if family in (4, 6):
             ttk.Label(identifiers, text="DUID:").grid(
                 row=rownum, column=0, sticky="w", **PAD)
-            ttk.Entry(identifiers, textvariable=self.duid_var, width=46).grid(
-                row=rownum, column=1, sticky="ew", **PAD)
+            entry = ttk.Entry(identifiers, textvariable=self.duid_var, width=46)
+            entry.grid(row=rownum, column=1, sticky="ew", **PAD)
+            self.identifier_vars["duid"] = self.duid_var
+            self.identifier_entries["duid"] = entry
             rownum += 1
         self.id_vars = {}
         for key in (("client-id", "circuit-id", "flex-id") if family == 4 else ("flex-id",)):
             var = tk.StringVar(value=initial.get(key, ""))
             self.id_vars[key] = var
             ttk.Label(identifiers, text=key).grid(row=rownum, column=0, sticky="w", **PAD)
-            ttk.Entry(identifiers, textvariable=var, width=46).grid(
-                row=rownum, column=1, sticky="ew", **PAD)
+            entry = ttk.Entry(identifiers, textvariable=var, width=46)
+            entry.grid(row=rownum, column=1, sticky="ew", **PAD)
+            self.identifier_vars[key] = var
+            self.identifier_entries[key] = entry
             rownum += 1
+        self._identifier_traces = [
+            (var, var.trace_add("write", self._update_identifier_states))
+            for var in self.identifier_vars.values()
+        ]
+        self._update_identifier_states()
+        selected = next((key for key, var in self.identifier_vars.items() if var.get().strip()), "hw-address")
+        self.identifier_entries[selected].focus_set()
         ttk.Label(identifiers, text=_("DUID и другие ID: hex 01:ab:cd или текст 'client'."),
                   wraplength=520).grid(row=rownum, column=0, columnspan=2, sticky="w", **PAD)
 
@@ -539,6 +551,18 @@ class ReservationDialog(tk.Toplevel):
         ttk.Button(row, text=_("Отмена"), command=self.destroy).pack(side="right")
         self.bind("<Return>", lambda e: self._ok())
         self.bind("<Escape>", lambda e: self.destroy())
+
+    def _update_identifier_states(self, *_):
+        filled = {key for key, var in self.identifier_vars.items() if var.get().strip()}
+        for key, entry in self.identifier_entries.items():
+            # Keep all loaded nonempty fields editable so an invalid record can be repaired.
+            entry.state(["readonly"] if filled and key not in filled else ["!readonly"])
+
+    def destroy(self):
+        for var, trace in getattr(self, "_identifier_traces", []):
+            var.trace_remove("write", trace)
+        self._identifier_traces = []
+        super().destroy()
 
     def _edit_prefixes(self):
         from .prefix_delegation import ReservedPrefixesDialog
