@@ -223,9 +223,8 @@ class ApiBackend:
                 raise ctrlsocket.ControlSocketError(
                     _("Не задан API-эндпоинт DHCPv6"))
             targets.append((self.ep_v6, project.dhcp6))
-        from .hooks import validate_config
         for _ep, cfg in targets:
-            validate_config(cfg.dhcp, cfg.family)
+            cfg.validate()
         for _ep, cfg in targets:
             if cfg.family not in self._server_configs:
                 raise ConfigConflictError(

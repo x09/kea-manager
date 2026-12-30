@@ -81,14 +81,19 @@ class DhcpConfig:
 
     def save(self, path: Optional[str] = None) -> str:
         """Сохранить конфигурацию в файл в формате JSON."""
-        from .hooks import validate_config
-        validate_config(self.dhcp, self.family)
+        self.validate()
         target = path or self.path
         if not target:
             raise ValueError("Не задан путь для сохранения")
         jsonc.dump(self.root, target)
         self.path = target
         return target
+
+    def validate(self):
+        from .hooks import validate_config
+        from .network_settings import validate_configuration
+        validate_config(self.dhcp, self.family)
+        validate_configuration(self)
 
     def to_json(self) -> str:
         return jsonc.dumps(self.root)
@@ -241,79 +246,48 @@ class DhcpConfig:
         return subnet.setdefault("reservations", [])
 
     @staticmethod
-    def reservation_fields(subnet: Dict[str, Any], hw_address: str = "",
-                           ip_address: Optional[str] = None,
-                           hostname: Optional[str] = None, *,
-                           duid: Optional[str] = None,
-                           ip_addresses: Optional[List[str]] = None) -> Dict[str, Any]:
-        """Проверить редактируемые поля; None означает удаление ключа.
+    def reservation_fields(subnet, hw_address="", ip_address=None, hostname=None, **kwargs):
+        from .reservations import reservation_fields
+        return reservation_fields(subnet, hw_address, ip_address, hostname, **kwargs)
 
-        Семейство берётся из подсети, поэтому даже старый вызов с одиночным
-        адресом для subnet6 создаёт ip-addresses, а не ip-address.
-        """
-        net = ipaddress.ip_network(subnet["subnet"], strict=False)
-        hw_address = (hw_address or "").strip()
-        duid = (duid or "").strip()
-        if net.version == 6 and duid:
-            if hw_address:
-                raise ValueError(_("Укажите только один идентификатор: MAC или DUID"))
-            ok, msg = V.validate_duid(duid)
-        else:
-            ok, msg = V.validate_hw_address(hw_address)
-        if not ok:
-            raise ValueError(msg)
-        if net.version == 4 and (duid or ip_addresses is not None):
-            raise ValueError(_("Для IPv4 используйте MAC и одиночный ip-address"))
-        addresses = (list(ip_addresses) if ip_addresses is not None
-                     else [ip_address] if ip_address else [])
-        addresses = [a.strip() for a in addresses]
-        for value in addresses:
-            ok, msg = V.validate_ip(value, net.version)
-            if not ok:
-                raise ValueError(msg)
-            if ipaddress.ip_address(value) not in net:
-                raise ValueError(_("Адрес {} вне подсети {}").format(value, subnet["subnet"]))
-        fields = {"hw-address": hw_address or None,
-                  "hostname": (hostname or "").strip() or None}
-        if net.version == 6:
-            fields.update({"duid": duid or None, "ip-address": None,
-                           "ip-addresses": addresses or None})
-        else:
-            fields["ip-address"] = addresses[0] if addresses else None
-        return fields
+    def _reservation_scope(self, subnet, kwargs):
+        if subnet is not self.dhcp and not any(s is subnet for s in self.subnets()):
+            raise ValueError(_("Резервирование не принадлежит этой службе"))
+        if kwargs.get('family', self.family) != self.family:
+            raise ValueError(_("Неверное семейство IP-адреса"))
+        kwargs['family'] = self.family
 
-    @staticmethod
-    def add_reservation(subnet: Dict[str, Any], hw_address: str = "",
-                        ip_address: Optional[str] = None,
-                        hostname: Optional[str] = None, *,
-                        duid: Optional[str] = None,
-                        ip_addresses: Optional[List[str]] = None) -> Dict[str, Any]:
-        fields = DhcpConfig.reservation_fields(
-            subnet, hw_address, ip_address, hostname,
-            duid=duid, ip_addresses=ip_addresses)
+    def add_reservation(self, subnet, hw_address="", ip_address=None, hostname=None, **kwargs):
+        from .reservations import check_duplicates, unique_addresses
+        self._reservation_scope(subnet, kwargs)
+        fields = DhcpConfig.reservation_fields(subnet, hw_address, ip_address, hostname, **kwargs)
         entry = {k: v for k, v in fields.items() if v is not None}
+        check_duplicates(subnet, entry, ip_reservations_unique=unique_addresses(self))
         DhcpConfig.reservations_of(subnet).append(entry)
         return entry
 
-    @staticmethod
-    def update_reservation(subnet: Dict[str, Any], index: int,
-                           hw_address: str = "",
-                           ip_address: Optional[str] = None,
-                           hostname: Optional[str] = None, *,
-                           duid: Optional[str] = None,
-                           ip_addresses: Optional[List[str]] = None) -> Dict[str, Any]:
+    def update_reservation(self, subnet, index, hw_address="", ip_address=None, hostname=None, **kwargs):
+        from .reservations import check_duplicates, unique_addresses
+        self._reservation_scope(subnet, kwargs)
         res = DhcpConfig.reservations_of(subnet)
-        if not (0 <= index < len(res)):
+        if not 0 <= index < len(res):
             raise IndexError(f"Нет резервирования с индексом {index}")
-        fields = DhcpConfig.reservation_fields(
-            subnet, hw_address, ip_address, hostname,
-            duid=duid, ip_addresses=ip_addresses)
         entry = res[index]
+        if kwargs.get('prefixes') is not None or kwargs.get('excluded_prefixes') is not None:
+            if kwargs.get('prefixes') is None:
+                kwargs['prefixes'] = entry.get('prefixes', [])
+            if kwargs.get('excluded_prefixes') is None:
+                kwargs['excluded_prefixes'] = entry.get('excluded-prefixes', [])
+        fields = DhcpConfig.reservation_fields(subnet, hw_address, ip_address, hostname, **kwargs)
+        proposed = dict(entry)
         for key, value in fields.items():
             if value is None:
-                entry.pop(key, None)
+                proposed.pop(key, None)
             else:
-                entry[key] = value
+                proposed[key] = value
+        check_duplicates(subnet, proposed, ignore=entry, ip_reservations_unique=unique_addresses(self))
+        entry.clear()
+        entry.update(proposed)
         return entry
 
     @staticmethod
@@ -479,9 +453,8 @@ class KeaProject:
         directory = directory or self.directory
         if not directory:
             raise ValueError("Не задан каталог для сохранения")
-        from .hooks import validate_config
         for cfg, _path in self.save_targets(directory):
-            validate_config(cfg.dhcp, cfg.family)
+            cfg.validate()
         os.makedirs(directory, exist_ok=True)
         targets = self.save_targets(directory)
         jsonc.dump_many([(cfg.root, path) for cfg, path in targets])

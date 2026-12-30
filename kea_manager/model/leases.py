@@ -68,6 +68,14 @@ class LeaseRecord:
     lease_type: str = ""        # только DHCPv6 (IA_NA / IA_PD)
     raw: Optional[Dict[str, str]] = None
 
+    prefix_len: Optional[int] = None  # IA_PD: never infer a missing prefix length
+
+    @property
+    def address_label(self) -> str:
+        if self.lease_type in ("IA_PD", "2") and self.prefix_len is not None:
+            return f"{self.address}/{self.prefix_len}"
+        return self.address
+
     # -- производные представления ---------------------------------------
 
     @property
@@ -137,6 +145,7 @@ def _row_to_record(row: Dict[str, str], family: int) -> LeaseRecord:
         state=_to_int(row.get("state"), STATE_DEFAULT),
         lease_type=lease_type_name(row.get("lease_type", "0")) if family == 6 else "",
         raw=dict(row),
+        prefix_len=_to_int(row.get("prefix_len"), None) if family == 6 else None,
     )
 
 
@@ -249,6 +258,7 @@ def _api_row_to_record(item: Dict[str, Any], family: int) -> "LeaseRecord":
         state=_to_int(item.get("state"), STATE_DEFAULT),
         lease_type=lease_type_name(item.get("type", "")) if family == 6 else "",
         raw=dict(item),
+        prefix_len=_to_int(item.get("prefix-len"), None) if family == 6 else None,
     )
 
 

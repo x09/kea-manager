@@ -178,7 +178,8 @@ class TestOptionSelection(unittest.TestCase):
         container = {"option-data": entries}
         panel = SimpleNamespace(cfg=DhcpConfig.new(4), container=container,
                                 _selected_index=lambda: 1, wait_window=lambda d: None,
-                                _refresh=Mock(), _notify=Mock())
+                                _refresh=Mock(), _notify=Mock(), grab_current=lambda: None)
+        panel._option_dialog = lambda **kwargs: OptionsPanel._option_dialog(panel, **kwargs)
         for name in ("boot-url", "renamed-url"):
             dialog = SimpleNamespace(result=dict(name=name, data="changed", always_send=True))
             with patch("kea_manager.ui.panels.OptionDialog", return_value=dialog):

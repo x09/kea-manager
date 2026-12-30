@@ -4,6 +4,7 @@
 """
 
 import os
+import copy
 import tempfile
 import time
 import threading
@@ -58,6 +59,9 @@ class TestEditorUI(unittest.TestCase):
         info_patch = patch("tkinter.messagebox.showinfo")
         info_patch.start()
         self.addCleanup(info_patch.stop)
+        warning_patch = patch("tkinter.messagebox.showwarning")
+        self.showwarning = warning_patch.start()
+        self.addCleanup(warning_patch.stop)
 
     def test_hook_parameter_dialog_requires_fields_but_accepts_ddns_empty_map(self):
         from kea_manager.ui.panels import HookParamsDialog
@@ -342,7 +346,7 @@ class TestEditorUI(unittest.TestCase):
         self.select("reservations")
         panel = self.app._current_panel
         values = panel.tree.item("0", "values")
-        self.assertEqual(values[0], original["duid"])
+        self.assertEqual(values[0], "duid: " + original["duid"])
         self.assertIn("2001:db8::11", values[1])
         self.assertIn("2001:db8:100::/56", values[1])
         dlg = ReservationDialog(self.app, sub["subnet"], 6, initial=original)
@@ -786,3 +790,310 @@ class TestEditorUI(unittest.TestCase):
         self.assertTrue(panel.monitor.stopped)
         self.assertIsNone(panel.monitor.after_id)
         self.assertEqual(client.send_command.call_count, 1)
+
+    def test_network_settings_cancel_and_invalid_apply_are_atomic(self):
+        from kea_manager.ui.network_settings import NetworkSettingsDialog
+        cfg = self.app.project.dhcp4
+        before = copy.deepcopy(cfg.root)
+        dialog = NetworkSettingsDialog(self.app, cfg, cfg.dhcp)
+        dialog.vars['allocator'].set('flq')
+        dialog.vars['adaptive-lease-time-threshold'].set('nan')
+        dialog.apply()
+        self.assertTrue(self.showerror.called)
+        self.assertEqual(cfg.root, before)
+        dialog.destroy()
+        self.assertEqual(cfg.root, before)
+
+    def test_network_settings_apply_shared_inheritance(self):
+        from kea_manager.ui.network_settings import NetworkSettingsDialog
+        cfg = self.app.project.dhcp4
+        network = cfg.shared_networks()[0]
+        dialog = NetworkSettingsDialog(self.app, cfg, network)
+        dialog.vars['valid-lifetime'].set('3600')
+        dialog.vars['min-valid-lifetime'].set('600')
+        dialog.vars['allocator'].set('flq')
+        dialog.vars['adaptive-lease-time-threshold'].set('.8')
+        dialog.vars['relay'].set('192.0.2.1')
+        dialog.apply()
+        self.assertTrue(dialog.result)
+        self.assertEqual(network['allocator'], 'flq')
+        self.assertNotIn('allocator', network['subnet4'][0])
+        self.assertEqual(network['relay']['ip-addresses'], ['192.0.2.1'])
+
+    def test_global_reservation_tree_dialog_and_options_cancel(self):
+        from kea_manager.ui.panels import ReservationDialog, ReservationOptionsDialog, ReservationsPanel
+        cfg = self.app.project.dhcp4
+        node = next(n for n, info in self.app.node_info.items()
+                    if info['type'] == 'global_reservations' and info['family'] == 4)
+        self.app.tree.selection_set(node)
+        self.app._on_select()
+        panel = self.app._current_panel
+        self.assertIsInstance(panel, ReservationsPanel)
+        self.assertIs(panel.subnet, cfg.dhcp)
+        dlg = ReservationDialog(self.app, '', 4)
+        dlg.id_vars['client-id'].set('01:ab:cd')
+        dlg.ip_var.set('198.51.100.10')
+        dlg.extra_vars['next-server'].set('192.0.2.1')
+        dlg.extra_vars['boot-file-name'].set('boot.efi')
+        dlg._ok()
+        self.assertIsNotNone(dlg.result)
+        entry = cfg.add_reservation(cfg.dhcp, **dlg.result)
+        before = copy.deepcopy(entry)
+        options = ReservationOptionsDialog(self.app, cfg, entry)
+        options.pending['option-data'] = [{'name': 'routers', 'data': '198.51.100.1'}]
+        options.destroy()
+        self.assertEqual(entry, before)
+        options = ReservationOptionsDialog(self.app, cfg, entry)
+        options.pending['option-data'] = [{'name': 'routers', 'data': '198.51.100.1'}]
+        options.apply()
+        self.assertEqual(entry['option-data'][0]['name'], 'routers')
+        self.assertEqual(entry['boot-file-name'], 'boot.efi')
+
+    def test_shared_network_has_settings_and_separate_options(self):
+        from kea_manager.ui.network_settings import SharedNetworkPanel
+        from kea_manager.ui.panels import OptionsPanel
+        self.select('shared_network', 4)
+        self.assertIsInstance(self.app._current_panel, SharedNetworkPanel)
+        self.select('shared_options', 4)
+        self.assertIsInstance(self.app._current_panel, OptionsPanel)
+
+    def test_pd_nodes_exist_only_for_ipv6_including_shared_network(self):
+        from kea_manager.ui.prefix_delegation import PdPoolsPanel
+        nodes = [(n, i) for n, i in self.app.node_info.items() if i['type'] == 'pd_pools']
+        self.assertEqual(len(nodes), 2)
+        self.assertTrue(all(i['family'] == 6 for _, i in nodes))
+        shared_node = next(n for n, i in nodes if i['shared_network'] is not None)
+        self.app.tree.selection_set(shared_node)
+        self.app._on_select()
+        self.assertIsInstance(self.app._current_panel, PdPoolsPanel)
+        self.assertIs(self.app._current_panel.subnet, self.app.project.dhcp6.shared_networks()[0]['subnet6'][0])
+
+    def test_pd_pool_dialog_preview_error_cancel_and_apply(self):
+        from kea_manager.ui.prefix_delegation import PdPoolDialog
+        from kea_manager.model import prefix_delegation as pd
+        cfg = self.app.project.dhcp6
+        subnet = cfg.subnets()[0]
+        before = copy.deepcopy(cfg.root)
+        dlg = PdPoolDialog(self.app, cfg, subnet)
+        for key, value in {'prefix': '2001:db8:100::', 'prefix-len': '48', 'delegated-len': '32'}.items():
+            dlg.vars[key].set(value)
+        dlg._ok()
+        self.assertIsNone(dlg.result)
+        self.assertEqual(cfg.root, before)
+        dlg.vars['delegated-len'].set('56')
+        dlg._ok()
+        self.assertEqual(cfg.root, before)  # dialog returns a proposal only
+        self.assertEqual(dlg.result['delegated-len'], 56)
+        pd.edit_pool(cfg, subnet, dlg.result)
+        original = copy.deepcopy(cfg.root)
+        dlg = PdPoolDialog(self.app, cfg, subnet, 0)
+        dlg.vars['prefix'].set('2001:db8:200::')
+        dlg.destroy()
+        self.assertEqual(cfg.root, original)
+
+    def test_pd_panel_add_delete_marks_dirty_preserves_address_pool(self):
+        from kea_manager.ui.prefix_delegation import PdPoolsPanel
+        cfg = self.app.project.dhcp6
+        subnet = cfg.subnets()[0]
+        subnet['pools'] = [{'pool': '2001:db8::10-2001:db8::20'}]
+        changed = Mock()
+        panel = PdPoolsPanel(self.app.right, cfg, subnet, changed)
+        self.app._show_panel(panel)
+        values = {'prefix': '2001:db8:100::', 'prefix-len': 48, 'delegated-len': 56}
+        with patch('kea_manager.ui.prefix_delegation.PdPoolDialog', return_value=SimpleNamespace(result=values)), patch.object(panel, 'wait_window'):
+            panel._add()
+        changed.assert_called_once()
+        self.assertEqual(panel.tree.item('0', 'values')[2], '256')
+        panel.tree.selection_set('0')
+        with patch('tkinter.messagebox.askyesno', return_value=True):
+            panel._delete()
+        self.assertEqual(subnet['pd-pools'], [])
+        self.assertEqual(subnet['pools'][0]['pool'], '2001:db8::10-2001:db8::20')
+        self.assertEqual(changed.call_count, 2)
+
+    def test_reserved_prefix_pairs_keep_empty_exclusions_on_delete(self):
+        from kea_manager.ui.prefix_delegation import ReservedPrefixesDialog, PrefixPairDialog
+        dlg = ReservedPrefixesDialog(self.app, ['2001:db8:100::/56', '2001:db8:200::/56'], ['', '2001:db8:200:1::/64'])
+        dlg.tree.selection_set('0')
+        dlg.delete()
+        dlg._ok()
+        self.assertEqual(dlg.result, {'prefixes': ['2001:db8:200::/56'], 'excluded-prefixes': ['2001:db8:200:1::/64']})
+        pair = PrefixPairDialog(self.app, '2001:db8:100::/56', '2001:db9::/64')
+        pair._ok()
+        self.assertIsNone(pair.result)
+        pair.excluded.set('2001:db8:100:1::/64')
+        pair._ok()
+        self.assertEqual(pair.result, ('2001:db8:100::/56', '2001:db8:100:1::/64'))
+
+    def test_reservation_prefix_edit_cancel_and_clear_preserve_unknown(self):
+        from kea_manager.ui.panels import ReservationDialog
+        cfg = self.app.project.dhcp6
+        subnet = cfg.subnets()[0]
+        entry = cfg.add_reservation(subnet, duid='00:01', prefixes=['2001:db8:100::/56'], excluded_prefixes=['2001:db8:100:1::/64'])
+        entry['user-context'] = {'keep': True}
+        before = copy.deepcopy(entry)
+        dlg = ReservationDialog(self.app, subnet['subnet'], 6, initial=entry)
+        dlg.pd_fields = {'prefixes': ['2001:db8:200::/56'], 'excluded-prefixes': None}
+        dlg.destroy()
+        self.assertEqual(entry, before)
+        dlg = ReservationDialog(self.app, subnet['subnet'], 6, initial=entry)
+        dlg.pd_fields = {'prefixes': None, 'excluded-prefixes': None}
+        dlg._ok()
+        self.assertIsNotNone(dlg.result)
+        cfg.update_reservation(subnet, 0, **dlg.result)
+        self.assertNotIn('prefixes', entry)
+        self.assertNotIn('excluded-prefixes', entry)
+        self.assertEqual(entry['user-context'], {'keep': True})
+
+    def test_pd_lease_dialog_initial_prefix_is_returned_without_edits(self):
+        from kea_manager.ui.panels import ReservationDialog
+        dlg = ReservationDialog(self.app, '2001:db8::/64', 6,
+                                initial={'duid': '00:01', 'prefixes': ['2001:db8:100::/56']})
+        dlg._ok()
+        self.assertEqual(dlg.result['prefixes'], ['2001:db8:100::/56'])
+        self.assertEqual(dlg.result['ip_addresses'], [])
+
+    def test_option_child_restores_modal_grab_after_add_edit_accept_cancel(self):
+        from kea_manager.ui.panels import ReservationOptionsDialog, OptionDialog
+        cfg = self.app.project.dhcp4
+        original = {'client-id': '01:aa', 'option-data': [{'name': 'routers', 'data': '192.0.2.1'}]}
+        for operation in ('_add', '_edit'):
+            for accept in (False, True):
+                entry = copy.deepcopy(original)
+                dialog = ReservationOptionsDialog(self.app, cfg, entry)
+                self.assertIs(self.app.grab_current(), dialog)
+                dialog.panel.tree.selection_set('0')
+                callback_errors = []
+
+                def finish_child():
+                    child = next((w for w in dialog.panel.winfo_children()
+                                  if isinstance(w, OptionDialog) and hasattr(w, 'data_var')), None)
+                    if child is None:
+                        self.app.after(20, finish_child)
+                        return
+                    try:
+                        if accept:
+                            child.data_var.set('192.0.2.2')
+                            child._ok()
+                        else:
+                            child.destroy()
+                    except Exception as exc:
+                        callback_errors.append(exc)
+                        child.destroy()
+
+                self.app.after(20, finish_child)
+                getattr(dialog.panel, operation)()
+                self.assertEqual(callback_errors, [])
+                self.assertIs(self.app.grab_current(), dialog)
+                self.assertTrue(dialog.winfo_exists())
+                self.assertEqual(entry, original)
+                if accept:
+                    self.assertEqual(dialog.pending['option-data'][0]['data'], '192.0.2.2')
+                dialog.destroy()
+                self.assertEqual(entry, original)
+
+    def test_pd_class_list_display_edit_and_clear(self):
+        from kea_manager.ui.prefix_delegation import PdPoolsPanel, PdPoolDialog
+        from kea_manager.model import prefix_delegation as pd
+        cfg = self.app.project.dhcp6
+        subnet = cfg.subnets()[0]
+        subnet['pd-pools'] = [{'prefix': '2001:db8:100::', 'prefix-len': 48, 'delegated-len': 56,
+                              'client-classes': ['router', 'second class'], 'user-context': {'keep': 1}}]
+        panel = PdPoolsPanel(self.app.right, cfg, subnet, Mock())
+        self.app._show_panel(panel)
+        self.assertEqual(panel.tree.item('0', 'values')[-1], 'router, second class')
+        dialog = PdPoolDialog(panel, cfg, subnet, 0)
+        self.assertEqual(dialog.vars['client-classes'].get(), 'router, second class')
+        dialog.vars['client-classes'].set('premium, second class')
+        dialog._ok()
+        pd.edit_pool(cfg, subnet, dialog.result, 0)
+        self.assertEqual(subnet['pd-pools'][0]['client-classes'], ['premium', 'second class'])
+        self.assertNotIn('client-class', subnet['pd-pools'][0])
+        dialog = PdPoolDialog(panel, cfg, subnet, 0)
+        dialog.vars['client-classes'].set('')
+        dialog._ok()
+        pd.edit_pool(cfg, subnet, dialog.result, 0)
+        self.assertNotIn('client-classes', subnet['pd-pools'][0])
+        self.assertEqual(subnet['pd-pools'][0]['user-context'], {'keep': 1})
+
+    def test_malformed_pd_rows_show_errors_and_can_be_repaired_or_deleted(self):
+        from kea_manager.ui.prefix_delegation import PdPoolsPanel, PdPoolDialog
+        from kea_manager.model import prefix_delegation as pd
+        cfg = self.app.project.dhcp6
+        subnet = cfg.subnets()[0]
+        subnet['pd-pools'] = ['bad']
+        changed = Mock()
+        panel = PdPoolsPanel(self.app.right, cfg, subnet, changed)
+        self.app._show_panel(panel)
+        self.assertTrue(panel.error_label.cget('text'))
+        self.assertEqual(panel.tree.get_children(), ('0',))
+        self.assertEqual(subnet['pd-pools'], ['bad'])
+        dialog = PdPoolDialog(panel, cfg, subnet, 0)
+        dialog.destroy()
+        self.assertEqual(subnet['pd-pools'], ['bad'])
+        dialog = PdPoolDialog(panel, cfg, subnet, 0)
+        for key, value in {'prefix': '2001:db8:100::', 'prefix-len': '48', 'delegated-len': '56'}.items():
+            dialog.vars[key].set(value)
+        dialog._ok()
+        pd.edit_pool(cfg, subnet, dialog.result, 0)
+        panel.refresh()
+        self.assertEqual(panel.error_label.cget('text'), '')
+        cfg.validate()
+        subnet['pd-pools'] = [None]
+        panel.refresh()
+        panel.tree.selection_set('0')
+        with patch('tkinter.messagebox.askyesno', return_value=True):
+            panel._delete()
+        self.assertEqual(subnet['pd-pools'], [])
+        changed.assert_called_once()
+
+    def test_malformed_pd_list_reset_requires_explicit_confirmation(self):
+        from kea_manager.ui.prefix_delegation import PdPoolsPanel
+        cfg = self.app.project.dhcp6
+        subnet = cfg.subnets()[0]
+        subnet['pd-pools'] = {'bad': 'value'}
+        changed = Mock()
+        panel = PdPoolsPanel(self.app.right, cfg, subnet, changed)
+        self.app._show_panel(panel)
+        self.assertTrue(panel.error_label.cget('text'))
+        with patch('tkinter.messagebox.askyesno', return_value=False):
+            panel._reset_invalid()
+        self.assertEqual(subnet['pd-pools'], {'bad': 'value'})
+        changed.assert_not_called()
+        with patch('tkinter.messagebox.askyesno', return_value=True):
+            panel._reset_invalid()
+        self.assertNotIn('pd-pools', subnet)
+        self.assertEqual(panel.error_label.cget('text'), '')
+        changed.assert_called_once()
+
+    def test_timer_warning_is_visible_and_does_not_block_dialog_or_save(self):
+        from kea_manager.ui.network_settings import NetworkSettingsDialog
+        cfg = self.app.project.dhcp4
+        dialog = NetworkSettingsDialog(self.app, cfg, cfg.dhcp)
+        dialog.vars['valid-lifetime'].set('4000')
+        dialog.vars['renew-timer'].set('3000')
+        dialog.vars['rebind-timer'].set('2000')
+        dialog.apply()
+        self.assertTrue(dialog.result)
+        self.showwarning.assert_called_once()
+        self.assertEqual(cfg.dhcp['renew-timer'], 3000)
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(self.app, '_review_changes', return_value=True) as review:
+                self.app._do_save(directory)
+            self.assertIn('T1=3000', review.call_args.args[1])
+            self.assertTrue(Path(directory, 'kea-dhcp4.conf').exists())
+
+    def test_reservation_panel_uses_service_uniqueness_setting(self):
+        from kea_manager.ui.panels import ReservationsPanel
+        cfg = self.app.project.dhcp6
+        subnet = cfg.subnets()[0]
+        cfg.dhcp['ip-reservations-unique'] = False
+        cfg.add_reservation(subnet, duid='01:aa', prefixes=['2001:db8:100::/56'])
+        panel = ReservationsPanel(self.app.right)
+        self.app._show_panel(panel)
+        panel.load(cfg, subnet)
+        result = {'duid': '01:bb', 'family': 6, 'prefixes': ['2001:db8:100::/56']}
+        with patch('kea_manager.ui.panels.ReservationDialog', return_value=SimpleNamespace(result=result)), patch.object(panel, 'wait_window'):
+            panel._add()
+        self.assertEqual(len(subnet['reservations']), 2)
+        cfg.validate()

@@ -95,6 +95,16 @@ class ServicePanel(BasePanel):
 
         ttk.Button(self, text=_("Применить"), command=self.apply).grid(
             row=5, column=0, sticky="w", **PAD)
+        ttk.Button(self, text=_("Расширенные настройки…"), command=self._advanced).grid(
+            row=5, column=1, sticky="w", **PAD)
+
+    def _advanced(self):
+        from .network_settings import NetworkSettingsDialog
+        dialog = NetworkSettingsDialog(self, self.cfg, self.cfg.dhcp)
+        self.wait_window(dialog)
+        if dialog.result:
+            self.load(self.cfg)
+            self._notify()
 
     def load(self, cfg: DhcpConfig):
         self.cfg = cfg
@@ -110,19 +120,12 @@ class ServicePanel(BasePanel):
     def apply(self):
         if self.cfg is None:
             return
-        vl = self.vars["valid-lifetime"].get().strip()
-        rt = self.vars["renew-timer"].get().strip()
-        rbt = self.vars["rebind-timer"].get().strip()
-        if vl:
-            ok, msg = V.validate_lease_timers(vl, rt or None, rbt or None)
-            if not ok:
-                messagebox.showerror(_("Ошибка"), msg)
-                return
-        # запись
-        self.cfg.set_global("valid-lifetime", int(vl) if vl else None)
-        self.cfg.set_global("renew-timer", int(rt) if rt else None)
-        self.cfg.set_global("rebind-timer", int(rbt) if rbt else None)
-
+        from ..model.network_settings import apply_settings
+        try:
+            warnings = apply_settings(self.cfg, self.cfg.dhcp, {k: v.get() for k, v in self.vars.items()})
+        except ValueError as exc:
+            messagebox.showerror(_("Ошибка"), str(exc))
+            return
         raw = self.interfaces_var.get().strip()
         ifaces = [x.strip() for x in raw.split(",") if x.strip()]
         if ifaces:
@@ -132,6 +135,8 @@ class ServicePanel(BasePanel):
             ic["interfaces"] = ifaces
             self.cfg.set_global("interfaces-config", ic)
         self._notify()
+        if warnings:
+            messagebox.showwarning(_("Предупреждение"), '\n'.join(warnings), parent=self)
         messagebox.showinfo(_("Готово"), _("Общие настройки применены."))
 
 
@@ -158,6 +163,8 @@ class SubnetPanel(BasePanel):
         ttk.Button(self, text=_("Применить"), command=self.apply).grid(
             row=2, column=2, sticky="w", **PAD)
 
+        ttk.Button(self, text=_("Расширенные настройки…"), command=self._advanced).grid(
+            row=5, column=0, columnspan=2, sticky="w", **PAD)
         # -- пулы
         ttk.Label(self, text=_("Пулы адресов:")).grid(
             row=3, column=0, sticky="w", **PAD)
@@ -177,6 +184,13 @@ class SubnetPanel(BasePanel):
         self.id_var.set(str(subnet.get("id", "")))
         self.subnet_var.set(subnet.get("subnet", ""))
         self._refresh_pools()
+
+    def _advanced(self):
+        from .network_settings import NetworkSettingsDialog
+        dialog = NetworkSettingsDialog(self, self.cfg, self.subnet)
+        self.wait_window(dialog)
+        if dialog.result:
+            self._notify()
 
     def _refresh_pools(self):
         self.pool_list.delete(0, tk.END)
@@ -332,6 +346,7 @@ class ReservationsPanel(BasePanel):
         ttk.Button(btns, text=_("Добавить…"), command=self._add).pack(fill="x", pady=2)
         ttk.Button(btns, text=_("Изменить…"), command=self._edit).pack(fill="x", pady=2)
         ttk.Button(btns, text=_("Удалить"), command=self._del).pack(fill="x", pady=2)
+        ttk.Button(btns, text=_("DHCP-опции…"), command=self._edit_reservation_options).pack(fill="x", pady=2)
 
         self.columnconfigure(0, weight=1)
         self.rowconfigure(2, weight=1)
@@ -339,10 +354,10 @@ class ReservationsPanel(BasePanel):
     def load(self, cfg: DhcpConfig, subnet: Dict[str, Any]):
         self.cfg = cfg
         self.subnet = subnet
-        self.subnet_label.configure(
-            text=_("Подсеть: {} (id {})").format(
-                subnet.get('subnet', '?'), subnet.get('id', '?')))
-        self.tree.heading("hw", text="MAC/DUID" if cfg.family == 6 else _("MAC-адрес"))
+        self.subnet_label.configure(text=(
+            _("Глобальные резервирования: включите reservations-global в настройках службы или подсети")
+            if subnet is cfg.dhcp else _("Подсеть: {} (id {})").format(subnet.get('subnet', '?'), subnet.get('id', '?'))))
+        self.tree.heading("hw", text=_("Идентификатор"))
         self.tree.heading("ip", text=_("IPv6-адреса / префиксы")
                           if cfg.family == 6 else _("IP-адрес"))
         self._refresh()
@@ -357,7 +372,7 @@ class ReservationsPanel(BasePanel):
                 addresses = r.get("ip-addresses", []) or ([address_text] if address_text else [])
                 address_text = ", ".join(addresses + r.get("prefixes", []))
             self.tree.insert("", "end", iid=str(i), values=(
-                r.get("duid") or r.get("hw-address", ""),
+                next((k + ": " + r[k] for k in ("hw-address", "duid", "client-id", "circuit-id", "flex-id") if r.get(k)), ""),
                 address_text,
                 r.get("hostname", ""),
             ))
@@ -373,8 +388,11 @@ class ReservationsPanel(BasePanel):
         self.wait_window(dlg)
         if dlg.result:
             r = dlg.result
-            DhcpConfig.add_reservation(
-                self.subnet, **r)
+            try:
+                self.cfg.add_reservation(self.subnet, **r)
+            except ValueError as exc:
+                messagebox.showerror(_("Ошибка"), str(exc), parent=self)
+                return
             self._refresh()
             self._notify()
 
@@ -389,9 +407,22 @@ class ReservationsPanel(BasePanel):
         self.wait_window(dlg)
         if dlg.result:
             r = dlg.result
-            DhcpConfig.update_reservation(
-                self.subnet, idx, **r)
+            try:
+                self.cfg.update_reservation(self.subnet, idx, **r)
+            except ValueError as exc:
+                messagebox.showerror(_("Ошибка"), str(exc), parent=self)
+                return
             self._refresh()
+            self._notify()
+
+    def _edit_reservation_options(self):
+        index = self._selected_index()
+        if index is None:
+            return
+        entry = DhcpConfig.reservations_of(self.subnet)[index]
+        dialog = ReservationOptionsDialog(self, self.cfg, entry)
+        self.wait_window(dialog)
+        if dialog.result:
             self._notify()
 
     def _del(self):
@@ -431,12 +462,22 @@ class ReservationDialog(tk.Toplevel):
 
         rownum = 1
         self.duid_var = tk.StringVar(value=initial.get("duid", ""))
-        if family == 6:
+        if family in (4, 6):
             ttk.Label(self, text=_("DUID (вместо MAC):")).grid(
                 row=rownum, column=0, sticky="w", **PAD)
             ttk.Entry(self, textvariable=self.duid_var, width=46).grid(
                 row=rownum, column=1, **PAD)
             rownum += 1
+        self.id_vars = {}
+        for key in (("client-id", "circuit-id", "flex-id") if family == 4 else ("flex-id",)):
+            var = tk.StringVar(value=initial.get(key, ""))
+            self.id_vars[key] = var
+            ttk.Label(self, text=key).grid(row=rownum, column=0, sticky="w", **PAD)
+            ttk.Entry(self, textvariable=var, width=46).grid(row=rownum, column=1, **PAD)
+            rownum += 1
+        ttk.Label(self, text=_("Заполните один идентификатор. Hex: 01:ab:cd; текст: 'client'."),
+                  wraplength=520).grid(row=rownum, column=0, columnspan=2, sticky="w", **PAD)
+        rownum += 1
         label = (_("IPv6-адреса через запятую (ip-addresses):") if family == 6
                  else _("IP-адрес (ip-address):"))
         ttk.Label(self, text=label).grid(row=rownum, column=0, sticky="w", **PAD)
@@ -456,12 +497,24 @@ class ReservationDialog(tk.Toplevel):
         ttk.Entry(self, textvariable=self.host_var, width=30).grid(
             row=rownum, column=1, **PAD)
         rownum += 1
-        if family == 6 and initial.get("prefixes"):
-            ttk.Label(self, text=_("Сохранённые префиксы: {}").format(
-                ", ".join(initial["prefixes"])), wraplength=550).grid(
-                    row=rownum, column=0, columnspan=2, sticky="w", **PAD)
+        self.pd_fields = None
+        if family == 6:
+            self.prefix_label = ttk.Label(self, text=_("Префиксов: {}").format(len(initial.get("prefixes", []))))
+            self.prefix_label.grid(row=rownum, column=0, sticky="w", **PAD)
+            ttk.Button(self, text=_("Префиксы IPv6…"), command=self._edit_prefixes).grid(
+                row=rownum, column=1, sticky="w", **PAD)
             rownum += 1
 
+        self.extra_vars = {}
+        for key in (("next-server", "server-hostname", "boot-file-name", "client-classes") if family == 4 else ("client-classes",)):
+            value = initial.get(key, "")
+            if key == "client-classes":
+                value = ", ".join(value)
+            var = tk.StringVar(value=value)
+            self.extra_vars[key] = var
+            ttk.Label(self, text=key).grid(row=rownum, column=0, sticky="w", **PAD)
+            ttk.Entry(self, textvariable=var, width=46).grid(row=rownum, column=1, **PAD)
+            rownum += 1
         row = ttk.Frame(self)
         row.grid(row=rownum, column=0, columnspan=2, sticky="e", **PAD)
         ttk.Button(row, text="OK", command=self._ok).pack(side="right", padx=4)
@@ -469,18 +522,33 @@ class ReservationDialog(tk.Toplevel):
         self.bind("<Return>", lambda e: self._ok())
         self.bind("<Escape>", lambda e: self.destroy())
 
+    def _edit_prefixes(self):
+        from .prefix_delegation import ReservedPrefixesDialog
+        source = self.pd_fields if self.pd_fields is not None else self.initial
+        dialog = ReservedPrefixesDialog(self, source.get("prefixes") or [], source.get("excluded-prefixes") or [])
+        self.wait_window(dialog)
+        self.grab_set()
+        if dialog.result is not None:
+            self.pd_fields = dialog.result
+            self.prefix_label.configure(text=_("Префиксов: {}").format(len(dialog.result["prefixes"] or [])))
+
     def _ok(self):
         hw = self.hw_var.get().strip()
         ip = self.ip_var.get().strip()
         host = self.host_var.get().strip()
 
-        if not ip and not host and not self.initial.get("prefixes"):
-            messagebox.showerror(
-                _("Ошибка"), _("Задайте IP-адрес и/или имя хоста"), parent=self)
-            return
-        values = {"hw_address": hw, "hostname": host}
+        values = {"hw_address": hw, "hostname": host, "duid": self.duid_var.get().strip(),
+                  "family": self.family}
+        for key, var in self.id_vars.items():
+            values[key.replace("-", "_")] = var.get().strip()
+        for key, var in self.extra_vars.items():
+            value = var.get().strip()
+            values[key.replace("-", "_")] = value.replace(",", " ").split() if key == "client-classes" else value
         if self.family == 6:
-            values["duid"] = self.duid_var.get().strip()
+            source = self.pd_fields if self.pd_fields is not None else self.initial
+            if "prefixes" in source or "excluded-prefixes" in source:
+                values["prefixes"] = source.get("prefixes") or []
+                values["excluded_prefixes"] = source.get("excluded-prefixes") or []
             values["ip_addresses"] = ip.replace(",", " ").split()
         else:
             values["ip_address"] = ip
@@ -561,11 +629,27 @@ class OptionsPanel(BasePanel):
         sel = self.tree.selection()
         return int(sel[0]) if sel else None
 
+    def _option_dialog(self, **kwargs):
+        owner = self.grab_current()
+        status = owner.grab_status() if owner is not None else None
+        try:
+            dialog = OptionDialog(self, self.cfg.family, **kwargs)
+            self.wait_window(dialog)
+            return dialog
+        finally:
+            # Tk releases the child's grab on destruction, but does not restore
+            # the reservation dialog's grab (including when the child cancels).
+            if owner is not None:
+                try:
+                    if owner.winfo_exists():
+                        owner.grab_set_global() if status == 'global' else owner.grab_set()
+                except tk.TclError:
+                    pass  # The parent/application was closed during wait_window.
+
     def _add(self):
         if self.container is None or self.cfg is None:
             return
-        dlg = OptionDialog(self, self.cfg.family)
-        self.wait_window(dlg)
+        dlg = self._option_dialog()
         if dlg.result:
             r = dlg.result
             try:
@@ -583,13 +667,12 @@ class OptionsPanel(BasePanel):
         if idx is None or self.container is None or self.cfg is None:
             return
         cur = DhcpConfig.options_of(self.container)[idx]
-        dlg = OptionDialog(self, self.cfg.family, initial={
+        dlg = self._option_dialog(initial={
             **cur,
             "name": cur.get("name", ""),
             "data": cur.get("data", ""),
             "always_send": bool(cur.get("always-send")),
         })
-        self.wait_window(dlg)
         if dlg.result:
             r = dlg.result
             DhcpConfig.update_option(
@@ -937,7 +1020,7 @@ class LeasesPanel(BasePanel):
             record = self.records[index]
             state = _("Истёкшие") if record.state == 0 and not record.is_active() else record.state_label
             self.tree.insert("", "end", iid=str(index), values=(
-                record.address, record.identifier, record.hostname, record.subnet_id,
+                record.address_label, record.identifier, record.hostname, record.subnet_id,
                 record.lease_type, record.expire_str(), record.remaining_str(), state))
         if selected and self.tree.exists(selected[0]):
             self.tree.selection_set(selected[0])
@@ -2372,3 +2455,31 @@ class MonitoringPanel(BasePanel):
     def destroy(self):
         self.stop_polling()
         super().destroy()
+
+
+class ReservationOptionsDialog(tk.Toplevel):
+    """Edit a private copy; cancel never changes the reservation."""
+    def __init__(self, master, cfg, entry):
+        import copy
+        super().__init__(master)
+        self.title(_("DHCP-опции резервирования"))
+        self.transient(master)
+        self.result = False
+        self.entry = entry
+        self.pending = copy.deepcopy(entry)
+        self.geometry("860x440")
+        self.panel = OptionsPanel(self)
+        self.panel.pack(fill="both", expand=True)
+        self.panel.load(cfg, self.pending, _("резервирование"))
+        buttons = ttk.Frame(self, padding=8)
+        buttons.pack(fill="x")
+        ttk.Button(buttons, text=_("Отмена"), command=self.destroy).pack(side="right")
+        ttk.Button(buttons, text=_("Применить"), command=self.apply).pack(side="right", padx=6)
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.wait_visibility()
+        self.grab_set()
+
+    def apply(self):
+        self.entry["option-data"] = self.pending.get("option-data", [])
+        self.result = True
+        self.destroy()

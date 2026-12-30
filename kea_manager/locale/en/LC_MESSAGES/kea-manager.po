@@ -20,6 +20,9 @@ msgstr "(no class)"
 msgid "(не задано)"
 msgstr "(not set)"
 
+msgid "1 ≤ prefix-len ≤ delegated-len ≤ 128.\nИсключение — более узкий префикс внутри первого выдаваемого префикса.\nОставьте оба поля excluded-* пустыми, чтобы отключить исключение."
+msgstr "1 ≤ prefix-len ≤ delegated-len ≤ 128.\nThe exclusion must be a narrower prefix within the first delegated prefix.\nLeave both excluded-* fields empty to disable exclusion."
+
 msgid "API-эндпоинт этой службы не задан."
 msgstr "The API endpoint for this service is not configured."
 
@@ -38,6 +41,12 @@ msgstr "DHCP options"
 msgid "DHCP-опции {} — {}"
 msgstr "DHCP options {} — {}"
 
+msgid "DHCP-опции резервирования"
+msgstr "Reservation DHCP options"
+
+msgid "DHCP-опции…"
+msgstr "DHCP options…"
+
 msgid "DHCP-опция"
 msgstr "DHCP option"
 
@@ -49,6 +58,9 @@ msgstr "DHCPv4 and DHCPv6 must listen on different address/port. Username/passwo
 
 msgid "DHCPv6 (необязательно)"
 msgstr "DHCPv6 (optional)"
+
+msgid "DHCP{} — {}: проверьте T1={}, T2={}, valid-lifetime={}. Kea может скорректировать таймеры или не передать их клиенту."
+msgstr "DHCP{} — {}: check T1={}, T2={}, valid-lifetime={}. Kea may adjust the timers or omit them from the client response."
 
 msgid "DHCP{}: ошибки hook-библиотек:\n{}"
 msgstr "DHCP{}: hook library errors:\n{}"
@@ -119,6 +131,9 @@ msgstr "IPv6 addresses / prefixes"
 msgid "IPv6-адреса через запятую (ip-addresses):"
 msgstr "IPv6 addresses, comma-separated (ip-addresses):"
 
+msgid "IPv6-префикс уже зарезервирован в подсети или глобально"
+msgstr "The IPv6 prefix is already reserved in this subnet or globally"
+
 msgid "MAC-адрес"
 msgstr "MAC address"
 
@@ -131,11 +146,44 @@ msgstr "NTP servers (time-servers)"
 msgid "NTP/SNTP-серверы (sntp-servers)"
 msgstr "NTP/SNTP servers (sntp-servers)"
 
+msgid "PD-префиксы могут находиться вне клиентской подсети. Пересечения внутри одной подсети запрещены."
+msgstr "PD prefixes may be outside the client subnet. PD pools must not overlap within a subnet."
+
+msgid "PD-пул IPv6"
+msgstr "IPv6 PD pool"
+
+msgid "PD-пул {}: {}"
+msgstr "PD pool {}: {}"
+
+msgid "PD-пул больше не существует"
+msgstr "The PD pool no longer exists"
+
+msgid "PD-пул должен быть объектом"
+msgstr "A PD pool must be an object"
+
+msgid "PD-пулы {} и {} пересекаются"
+msgstr "PD pools {} and {} overlap"
+
 msgid "Rebind timer, сек (T2):"
 msgstr "Rebind timer, sec (T2):"
 
+msgid "Relay и резервирования"
+msgstr "Relay and reservations"
+
 msgid "Renew timer, сек (T1):"
 msgstr "Renew timer, sec (T1):"
+
+msgid "SFLQ (shared-flq) в Kea 3.2.1 — экспериментальный; не поддерживается для production."
+msgstr "SFLQ (shared-flq) in Kea 3.2.1 is experimental and unsupported for production."
+
+msgid "SFLQ: пул не может содержать более 16777216 адресов"
+msgstr "SFLQ: a pool cannot contain more than 16777216 addresses"
+
+msgid "SFLQ: пул не может содержать более 16777216 префиксов"
+msgstr "SFLQ: a pool cannot contain more than 16777216 prefixes"
+
+msgid "T1/T2: явные и унаследованные таймеры имеют приоритет над процентами.\nАдаптивная аренда: порог (0; 1), 1 — выключено; требуется FLQ и min-valid-lifetime < valid-lifetime.\nIPv6: адаптация относится к PD. FLQ не подходит для общей БД аренд нескольких серверов.\nГлобальные резервирования действуют при reservations-global=true в выбранной подсети."
+msgstr "T1/T2: explicit and inherited timers take precedence over percentages.\nAdaptive lease time: threshold (0, 1), 1 disables it; requires FLQ and min-valid-lifetime < valid-lifetime.\nIPv6: applies to PD. FLQ is unsuitable for a lease database shared by multiple servers.\nGlobal reservations apply when reservations-global=true in the selected subnet."
 
 msgid "TLS для HA"
 msgstr "TLS for HA"
@@ -146,11 +194,17 @@ msgstr "TLS: {}. Missing: {}"
 msgid "always-send (отправлять всегда)"
 msgstr "always-send"
 
+msgid "delegated-len должен быть не меньше prefix-len"
+msgstr "delegated-len must be greater than or equal to prefix-len"
+
 msgid "high-availability должен содержать объекты HA"
 msgstr "high-availability must contain HA objects"
 
 msgid "hooks-libraries должен быть массивом"
 msgstr "hooks-libraries must be an array"
+
+msgid "ip-addresses и prefixes должны быть массивами"
+msgstr "ip-addresses and prefixes must be arrays"
 
 msgid "kea-manager — редактор конфигурации Kea DHCP"
 msgstr "kea-manager — Kea DHCP configuration editor"
@@ -158,14 +212,44 @@ msgstr "kea-manager — Kea DHCP configuration editor"
 msgid "lease{4,6}-get-page не поддерживается: загрузите hook libdhcp_lease_cmds."
 msgstr "lease{4,6}-get-page not supported: load the libdhcp_lease_cmds hook."
 
+msgid "next-server должен быть IPv4-адресом"
+msgstr "next-server must be an IPv4 address"
+
 msgid "parameters должен быть JSON-объектом"
 msgstr "parameters must be a JSON object"
+
+msgid "pd-pools должен быть массивом"
+msgstr "pd-pools must be an array"
+
+msgid "preferred-lifetime не может превышать valid-lifetime"
+msgstr "preferred-lifetime must not exceed valid-lifetime"
+
+msgid "prefix должен содержать IPv6-адрес без /длины"
+msgstr "prefix must contain an IPv6 address without /length"
+
+msgid "prefixes и excluded-prefixes должны быть массивами"
+msgstr "prefixes and excluded-prefixes must be arrays"
+
+msgid "reservations должен быть массивом объектов"
+msgstr "reservations must be an array of objects"
+
+msgid "t1-percent должен быть меньше t2-percent"
+msgstr "t1-percent must be less than t2-percent"
 
 msgid "{}\nЧасть команд могла быть выполнена. Проверьте состояние сервера перед повтором."
 msgstr "{}\nSome commands may have completed. Check the server state before retrying."
 
 msgid "{}: {}\nОткройте «Параметры…». До исправления конфигурация не будет сохранена."
 msgstr "{}: {}\nOpen Parameters. Configuration cannot be saved until corrected."
+
+msgid "{}: длина должна быть целым числом от {} до 128"
+msgstr "{}: length must be an integer from {} to 128"
+
+msgid "{}: требуется целое число"
+msgstr "{}: an integer is required"
+
+msgid "Адаптивная аренда требует FLQ (IPv6: pd-allocator) в подсети {}"
+msgstr "Adaptive lease time requires FLQ (IPv6: pd-allocator) in subnet {}"
 
 msgid "Адрес"
 msgstr "Address"
@@ -176,14 +260,26 @@ msgstr "Address {} is outside subnet {}"
 msgid "Адрес {} уже зарезервирован в подсети или глобально."
 msgstr "Address {} is already reserved in this subnet or globally."
 
+msgid "Адрес или префикс уже зарезервирован в выбранном разделе"
+msgstr "The address or prefix is already reserved in the selected scope"
+
+msgid "Адреса резервирования не должны повторяться"
+msgstr "Reservation addresses must be unique"
+
 msgid "Адресов выдано"
 msgstr ""
 
 msgid "Активные"
 msgstr "Active"
 
+msgid "Аллокаторы"
+msgstr "Allocators"
+
 msgid "Аренда {} не найдена на сервере (возможно, файл устарел). Обновите список."
 msgstr "Lease {} not found on the server (the file may be stale). Refresh the list."
+
+msgid "Аренда и таймеры"
+msgstr "Lease lifetime and timers"
 
 msgid "Аренда удалена."
 msgstr "Lease deleted."
@@ -203,8 +299,11 @@ msgstr ""
 msgid "Библиотека не поддерживает эту службу DHCP"
 msgstr "This library does not support this DHCP service"
 
-msgid "В аренде нет MAC. Создание IPv4-резервирования по client-id пока не поддерживается."
-msgstr "The lease has no MAC address. Creating IPv4 reservations by client-id is not supported yet."
+msgid "В аренде IA_PD отсутствует длина префикса"
+msgstr "The IA_PD lease has no prefix length"
+
+msgid "В аренде нет MAC или client-id"
+msgstr "The lease has neither a MAC address nor a client-id"
 
 msgid "Введите имя опции Kea и значение вручную."
 msgstr "Enter the Kea option name and value manually."
@@ -239,6 +338,9 @@ msgstr "Select a lease in the table."
 msgid "Выберите действующую активную аренду."
 msgstr "Select an active, unexpired lease."
 
+msgid "Выберите подсеть DHCPv6 для PD-пула"
+msgstr "Select a DHCPv6 subnet for the PD pool"
+
 msgid "Выберите подсеть для удаления."
 msgstr "Select a subnet to delete."
 
@@ -247,6 +349,9 @@ msgstr "Select a node in the tree on the left to edit the configuration.\n\nServ
 
 msgid "Выберите файл сертификата/ключа"
 msgstr ""
+
+msgid "Выдаваемая длина"
+msgstr "Delegated length"
 
 msgid "Высокая доступность (HA)"
 msgstr "High Availability (HA)"
@@ -257,20 +362,35 @@ msgstr "Exit"
 msgid "Глобальные DHCP-опции"
 msgstr "Global DHCP options"
 
+msgid "Глобальные резервирования"
+msgstr "Global reservations"
+
+msgid "Глобальные резервирования: включите reservations-global в настройках службы или подсети"
+msgstr "Global reservations: enable reservations-global in service or subnet settings"
+
 msgid "Готово"
 msgstr "Done"
 
 msgid "Группа"
 msgstr ""
 
+msgid "Делегирование префиксов доступно только для DHCPv6"
+msgstr "Prefix delegation is available only for DHCPv6"
+
 msgid "Диапазон 'A - B' или подсеть 'A/prefix':"
 msgstr "Range 'A - B' or subnet 'A/prefix':"
 
-msgid "Для IPv4 используйте MAC и одиночный ip-address"
-msgstr "For IPv4, use a MAC and a single ip-address"
+msgid "Для IPv4 используется одиночный ip-address"
+msgstr "IPv4 uses a single ip-address"
 
 msgid "Для TLS заполните: {}"
 msgstr "Complete TLS settings: {}"
+
+msgid "Для min/max требуется значение {}"
+msgstr "Specifying both min and max requires a value for {}"
+
+msgid "Для сокращения аренды min-valid-lifetime должен быть меньше valid-lifetime"
+msgstr "To shorten leases, min-valid-lifetime must be less than valid-lifetime"
 
 msgid "Для состояния HA подключитесь по API или настройте локальный UNIX control-socket."
 msgstr "For HA status, connect via API or configure a local UNIX control socket."
@@ -302,6 +422,9 @@ msgstr "Add server (directory)…"
 msgid "Добавить…"
 msgstr "Add…"
 
+msgid "Должно выполняться min ≤ значение ≤ max: {}"
+msgstr "Required: min ≤ value ≤ max: {}"
+
 msgid "Доменное имя (domain-name)"
 msgstr "Domain name (domain-name)"
 
@@ -326,8 +449,8 @@ msgstr ""
 msgid "Загрузка аренд…"
 msgstr "Loading leases…"
 
-msgid "Задайте IP-адрес и/или имя хоста"
-msgstr "Provide an IP address and/or hostname"
+msgid "Задайте excluded-prefix и excluded-prefix-len вместе"
+msgstr "Set excluded-prefix and excluded-prefix-len together"
 
 msgid "Закрытый ключ (key-file):"
 msgstr "Private key (key-file):"
@@ -344,6 +467,9 @@ msgstr "Write files"
 msgid "Запись hook должна содержать строку library"
 msgstr "A hook entry must contain a library string"
 
+msgid "Заполните один идентификатор. Hex: 01:ab:cd; текст: 'client'."
+msgstr "Fill in one identifier. Hex: 01:ab:cd; text: 'client'."
+
 msgid "Значение"
 msgstr "Value"
 
@@ -355,6 +481,15 @@ msgstr "Option value is not set"
 
 msgid "Значения для текущей HA-группы. Партнёры наследуют их, если не задали собственное значение. Пути относятся к настраиваемому серверу Kea: его сертификату и закрытому ключу. CA — файл или каталог. Файлы нужно подготовить заранее."
 msgstr "Defaults for the current HA relationship. Peers inherit them unless overridden. Paths refer to the Kea server being configured: its certificate and private key. CA is a file or directory. Files must already exist."
+
+msgid "Идентификатор"
+msgstr "Identifier"
+
+msgid "Идентификатор резервирования должен быть строкой"
+msgstr "The reservation identifier must be a string"
+
+msgid "Идентификатор: байты hex через двоеточие или строка в одинарных кавычках"
+msgstr "Identifier: hexadecimal bytes or a string in single quotes"
 
 msgid "Изменение"
 msgstr "Editing"
@@ -413,8 +548,23 @@ msgstr ""
 msgid "Интерфейсы (через запятую):"
 msgstr "Interfaces (comma-separated):"
 
+msgid "Исключаемый префикс {} должен быть строго внутри {}"
+msgstr "Excluded prefix {} must be strictly within {}"
+
+msgid "Исключение"
+msgstr "Exclusion"
+
+msgid "Исключение CIDR (необязательно):"
+msgstr "Excluded CIDR (optional):"
+
+msgid "Исключение должно быть строкой IPv6 CIDR или пустой строкой"
+msgstr "An exclusion must be an IPv6 CIDR string or an empty string"
+
 msgid "Использовать HTTPS (TLS)"
 msgstr "Use HTTPS (TLS)"
+
+msgid "Исправьте или удалите некорректные строки. Сохранение заблокировано."
+msgstr "Edit or delete the invalid rows. Saving is blocked."
 
 msgid "Истекает"
 msgstr "Expires"
@@ -427,6 +577,12 @@ msgstr "Source: file"
 
 msgid "Истёкшие"
 msgstr "Expired"
+
+msgid "Каждая строка: резервируемый префикс и его необязательное исключение.\nПрефикс не обязан входить в клиентскую подсеть или динамический PD-пул."
+msgstr "Each row contains a reserved prefix and its optional exclusion.\nThe prefix need not belong to the client subnet or a dynamic PD pool."
+
+msgid "Каждому префиксу должна соответствовать строка исключения (можно пустая)"
+msgstr "Each prefix must have a corresponding exclusion string (which may be empty)"
 
 msgid "Каталог библиотек:"
 msgstr ""
@@ -443,11 +599,17 @@ msgstr "Client class"
 msgid "Класс клиентов (client-class):"
 msgstr "Client class (client-class):"
 
+msgid "Классы должны быть непустыми строками"
+msgstr "Classes must be nonempty strings"
+
 msgid "Классы клиентов"
 msgstr "Client classes"
 
 msgid "Классы клиентов (client-classes)"
 msgstr "Client classes (client-classes)"
+
+msgid "Классы клиентов (через запятую):"
+msgstr "Client classes (comma-separated):"
 
 msgid "Клиентский ключ:"
 msgstr ""
@@ -497,6 +659,9 @@ msgstr "Inherit from HA settings"
 msgid "Настройки HA отличаются от работающей конфигурации. Сохраните изменения или загрузите конфигурацию заново."
 msgstr "HA settings differ from the running configuration. Save your changes or reload the configuration."
 
+msgid "Настройки не принадлежат этой службе"
+msgstr "These settings do not belong to this service"
+
 msgid "Не задан API-эндпоинт DHCPv6"
 msgstr "DHCPv6 API endpoint is not configured"
 
@@ -527,6 +692,12 @@ msgstr "Not required"
 msgid "Не удалось подключиться:\n{}"
 msgstr "Failed to connect:\n{}"
 
+msgid "Неверное семейство IP-адреса"
+msgstr "Incorrect IP address family"
+
+msgid "Недопустимый адрес резервирования: {}"
+msgstr "Invalid reservation address: {}"
+
 msgid "Недоступно"
 msgstr "Unavailable"
 
@@ -536,8 +707,17 @@ msgstr "Invalid HA structure"
 msgid "Некорректное доменное имя: {}"
 msgstr "Invalid domain name: {}"
 
+msgid "Некорректное значение параметра {}"
+msgstr "Invalid value for {}"
+
+msgid "Некорректный IPv6-префикс CIDR (адрес должен быть началом сети): {}"
+msgstr "Invalid IPv6 CIDR prefix (the address must be the network address): {}"
+
 msgid "Некорректный JSON: {}"
 msgstr ""
+
+msgid "Некорректный PD-пул"
+msgstr "Invalid PD pool"
 
 msgid "Некорректный ответ status-get."
 msgstr "Invalid status-get response."
@@ -547,6 +727,12 @@ msgstr "Invalid port: {!r}"
 
 msgid "Некорректный порт: {}"
 msgstr "Invalid port: {}"
+
+msgid "Нельзя задавать client-class и client-classes одновременно"
+msgstr "client-class and client-classes cannot be specified together"
+
+msgid "Нельзя задавать interface и interface-id одновременно"
+msgstr "interface and interface-id cannot be specified together"
 
 msgid "Необязательны"
 msgstr "Optional"
@@ -719,6 +905,9 @@ msgstr ""
 msgid "Параметры должны быть JSON-объектом {}"
 msgstr ""
 
+msgid "Параметры наследуются подсетями этой общей сети."
+msgstr "Settings are inherited by subnets in this shared network."
+
 msgid "Параметры: {}"
 msgstr ""
 
@@ -757,6 +946,9 @@ msgstr "Connect"
 
 msgid "Подключиться к серверу Kea по API"
 msgstr "Connect to Kea server via API"
+
+msgid "Подсети общей сети {} должны использовать одинаковый interface"
+msgstr "Subnets in shared network {} must use the same interface"
 
 msgid "Подсеть"
 msgstr "Subnet"
@@ -797,11 +989,47 @@ msgstr "Search domain (domain-search)"
 msgid "Показано: {} из {}. {}"
 msgstr "Showing {} of {}. {}"
 
+msgid "Поле {}: максимум {} байт"
+msgstr "Field {}: maximum {} bytes"
+
 msgid "Получение состояния HA…"
 msgstr "Retrieving HA status…"
 
+msgid "Получение статистики…"
+msgstr "Retrieving statistics…"
+
+msgid "Поля PXE доступны только для DHCPv4"
+msgstr "PXE fields are available only for DHCPv4"
+
 msgid "Порт:"
 msgstr "Port:"
+
+msgid "Предупреждение"
+msgstr "Warning"
+
+msgid "Префикс"
+msgstr "Prefix"
+
+msgid "Префикс CIDR:"
+msgstr "Prefix CIDR:"
+
+msgid "Префикс пула"
+msgstr "Pool prefix"
+
+msgid "Префикс пула (IPv6-адрес):"
+msgstr "Pool prefix (IPv6 address):"
+
+msgid "Префиксов: {}"
+msgstr "Prefixes: {}"
+
+msgid "Префиксы IPv6 и исключения"
+msgstr "IPv6 prefixes and exclusions"
+
+msgid "Префиксы IPv6…"
+msgstr "IPv6 prefixes…"
+
+msgid "Префиксы резервирования не должны повторяться"
+msgstr "Reserved prefixes must not be duplicated"
 
 msgid "Применение конфигурации"
 msgstr "Applying configuration"
@@ -848,6 +1076,15 @@ msgstr "Pools"
 msgid "Пулы адресов:"
 msgstr "Address pools:"
 
+msgid "Пулы делегирования IPv6-префиксов (PD)"
+msgstr "IPv6 prefix delegation pools (PD)"
+
+msgid "Пулы префиксов (PD)"
+msgstr "Prefix pools (PD)"
+
+msgid "Пустое поле: наследовать; на уровне службы — использовать значение Kea."
+msgstr "Empty field: inherit; at service level, use the Kea default."
+
 msgid "Пустые поля удаляют общие значения. Настройки отдельных партнёров сохраняются."
 msgstr "Empty fields remove defaults. Individual peer settings are preserved."
 
@@ -859,6 +1096,12 @@ msgstr ""
 
 msgid "Путь к файлу аренд не задан."
 msgstr "Lease file path is not set."
+
+msgid "Расширенные настройки сети"
+msgstr "Advanced network settings"
+
+msgid "Расширенные настройки…"
+msgstr "Advanced settings…"
 
 msgid "Редактор конфигурации Kea DHCP\nПоддерживаемая версия Kea: {}"
 msgstr "Kea DHCP configuration editor\nSupported Kea version: {}"
@@ -878,8 +1121,17 @@ msgstr "Mode: not connected"
 msgid "Резервирование"
 msgstr "Reservation"
 
+msgid "Резервирование IPv6-префикса"
+msgstr "IPv6 prefix reservation"
+
 msgid "Резервирование добавлено в проект (подсеть ID {}). Сохраните, чтобы применить."
 msgstr "Reservation added to the project (subnet ID {}). Save to apply."
+
+msgid "Резервирование не принадлежит этой службе"
+msgstr "The reservation does not belong to this service"
+
+msgid "Резервирование с таким идентификатором уже существует"
+msgstr "A reservation with this identifier already exists"
 
 msgid "Резервирование с таким идентификатором уже существует в подсети или глобально."
 msgstr "A reservation with this identifier already exists in this subnet or globally."
@@ -898,6 +1150,9 @@ msgstr "Role (role):"
 
 msgid "Сайт проекта:"
 msgstr "Project website:"
+
+msgid "Сбросить некорректный список…"
+msgstr "Reset invalid list…"
 
 msgid "Своя библиотека"
 msgstr ""
@@ -938,8 +1193,8 @@ msgstr "Connect to a server first."
 msgid "Сначала сконфигурируйте IPv6."
 msgstr "Configure IPv6 first."
 
-msgid "Создание резервирования поддерживает IPv6 IA_NA; IA_PD и IA_TA не поддерживаются."
-msgstr "Reservation creation supports IPv6 IA_NA; IA_PD and IA_TA are not supported."
+msgid "Создание резервирования поддерживает IPv6 IA_NA и IA_PD; IA_TA не поддерживается."
+msgstr "Reservation creation supports IPv6 IA_NA and IA_PD; IA_TA is not supported."
 
 msgid "Создать резервирование…"
 msgstr "Create reservation…"
@@ -967,9 +1222,6 @@ msgstr "Save"
 
 msgid "Сохранить в каталог…"
 msgstr "Save to directory…"
-
-msgid "Сохранённые префиксы: {}"
-msgstr "Existing prefixes: {}"
 
 msgid "Список 'подсеть - шлюз' через запятую: 192.0.5.0/24 - 192.0.2.2"
 msgstr "List of 'subnet - gateway', comma-separated: 192.0.5.0/24 - 192.0.2.2"
@@ -1007,11 +1259,17 @@ msgstr "Delete"
 msgid "Удалить аренду…"
 msgstr "Delete lease…"
 
+msgid "Удалить выбранный PD-пул из конфигурации?"
+msgstr "Delete the selected PD pool from the configuration?"
+
 msgid "Удалить класс {!r}?"
 msgstr "Delete class {!r}?"
 
 msgid "Удалить конфигурацию HA (libdhcp_ha.so)?\nПрочие hook-библиотеки останутся без изменений."
 msgstr "Remove the HA configuration (libdhcp_ha.so)?\nOther hook libraries will remain unchanged."
+
+msgid "Удалить некорректное значение pd-pools? Затем можно добавить пулы заново."
+msgstr "Remove the invalid pd-pools value? Pools can then be added again."
 
 msgid "Удалить общую сеть"
 msgstr "Delete shared network"
@@ -1034,8 +1292,11 @@ msgstr "Remove server"
 msgid "Удалить сервер {!r} из списка?"
 msgstr "Remove server {!r} from the list?"
 
-msgid "Укажите только один идентификатор: MAC или DUID"
-msgstr "Specify only one identifier: MAC or DUID"
+msgid "Укажите ровно один идентификатор резервирования"
+msgstr "Specify exactly one reservation identifier"
+
+msgid "Укажите семейство для глобального резервирования"
+msgstr "Specify the family for a global reservation"
 
 msgid "Условие (test)"
 msgstr "Condition (test)"
@@ -1058,6 +1319,9 @@ msgstr ""
 msgid "Хост:"
 msgstr "Host:"
 
+msgid "Число префиксов"
+msgstr "Prefix count"
+
 msgid "Экспорт"
 msgstr "Export"
 
@@ -1069,6 +1333,9 @@ msgstr "Export leases"
 
 msgid "Экспортировано аренд: {}. Файл: {}"
 msgstr "Exported leases: {}. File: {}"
+
+msgid "Этот идентификатор доступен только для DHCPv4"
+msgstr "This identifier is available only for DHCPv4"
 
 msgid "Язык"
 msgstr "Language"
@@ -1103,11 +1370,20 @@ msgstr "new project"
 msgid "общая сеть {}"
 msgstr "shared network {}"
 
+msgid "по умолчанию Kea"
+msgstr "Kea default"
+
 msgid "подсеть {}"
 msgstr "subnet {}"
 
 msgid "пользовательская библиотека"
 msgstr ""
+
+msgid "резервирование"
+msgstr "reservation"
+
+msgid "служба"
+msgstr "service"
 
 msgid "файлы: {}"
 msgstr "files: {}"
@@ -1126,7 +1402,4 @@ msgstr "● No contact"
 
 msgid "● есть несохранённые изменения"
 msgstr "● unsaved changes"
-
-msgid "Получение статистики…"
-msgstr "Retrieving statistics…"
 

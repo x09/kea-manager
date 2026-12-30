@@ -203,12 +203,12 @@ class TestReservations(unittest.TestCase):
     def test_add_update_remove(self):
         cfg = DhcpConfig.new(4)
         sub = cfg.add_subnet("192.0.2.0/24")
-        r = DhcpConfig.add_reservation(
+        r = cfg.add_reservation(
             sub, "aa:bb:cc:dd:ee:ff", "192.0.2.10", "host1")
         self.assertEqual(r["hw-address"], "aa:bb:cc:dd:ee:ff")
         self.assertEqual(len(DhcpConfig.reservations_of(sub)), 1)
 
-        DhcpConfig.update_reservation(
+        cfg.update_reservation(
             sub, 0, "aa:bb:cc:dd:ee:ff", "192.0.2.11", None)
         r = DhcpConfig.reservations_of(sub)[0]
         self.assertEqual(r["ip-address"], "192.0.2.11")
@@ -220,7 +220,7 @@ class TestReservations(unittest.TestCase):
     def test_reservation_round_trip(self):
         cfg = DhcpConfig.new(4)
         sub = cfg.add_subnet("192.0.2.0/24")
-        DhcpConfig.add_reservation(sub, "aa:bb:cc:dd:ee:ff", "192.0.2.10")
+        cfg.add_reservation(sub, "aa:bb:cc:dd:ee:ff", "192.0.2.10")
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, "r.conf")
             cfg.save(out)

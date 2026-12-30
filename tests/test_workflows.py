@@ -77,6 +77,7 @@ class TestLeaseWorkflows(unittest.TestCase):
 
     def test_inactive_and_missing_identifier_are_rejected_without_mutation(self):
         before = changes.snapshot(KeaProject(self.cfg))
+        self.lease.client_id = ""
         for state, expiry, mac in ((1, self.lease.expire, self.lease.hwaddr),
                                    (0, 1, self.lease.hwaddr), (0, self.lease.expire, "")):
             self.lease.state, self.lease.expire, self.lease.hwaddr = state, expiry, mac

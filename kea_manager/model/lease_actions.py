@@ -50,7 +50,7 @@ def filter_leases(records, query="", subnet_id="", state="all", now=None):
 
 
 EXPORT_FIELDS = ("address", "hwaddr", "duid", "client_id", "hostname", "subnet_id",
-                 "lease_type", "state", "valid_lifetime", "expire")
+                 "lease_type", "state", "valid_lifetime", "expire", "prefix_len")
 
 
 def export_leases(path, records):
@@ -77,16 +77,25 @@ def reservation_from_lease(cfg, record):
         raise ValueError(_("Не найдена единственная подсеть с ID {}.").format(record.subnet_id))
     if not record.is_active():
         raise ValueError(_("Выберите действующую активную аренду."))
-    if cfg.family == 6 and str(record.lease_type) not in ("", "0", "IA_NA"):
-        raise ValueError(_("Создание резервирования поддерживает IPv6 IA_NA; IA_PD и IA_TA не поддерживаются."))
+    if cfg.family == 6 and str(record.lease_type) not in ("", "0", "IA_NA", "2", "IA_PD"):
+        raise ValueError(_("Создание резервирования поддерживает IPv6 IA_NA и IA_PD; IA_TA не поддерживается."))
     subnet = matches[0]
     if cfg.family == 4:
-        if not record.hwaddr:
-            raise ValueError(_("В аренде нет MAC. Создание IPv4-резервирования по client-id пока не поддерживается."))
-        values = dict(hw_address=record.hwaddr, ip_address=record.address, hostname=record.hostname)
+        if not record.hwaddr and not record.client_id:
+            raise ValueError(_("В аренде нет MAC или client-id"))
+        values = dict(hw_address=record.hwaddr, client_id=record.client_id if not record.hwaddr else None,
+                      ip_address=record.address, hostname=record.hostname)
     else:
         values = dict(hw_address="" if record.duid else record.hwaddr,
-                      duid=record.duid, ip_addresses=[record.address], hostname=record.hostname)
+                      duid=record.duid, hostname=record.hostname)
+        if str(record.lease_type) in ("2", "IA_PD"):
+            from .prefix_delegation import length, network
+            if record.prefix_len is None:
+                raise ValueError(_("В аренде IA_PD отсутствует длина префикса"))
+            length(record.prefix_len, "prefix-len")
+            values['prefixes'] = [str(network(f"{record.address}/{record.prefix_len}"))]
+        else:
+            values['ip_addresses'] = [record.address]
     fields = DhcpConfig.reservation_fields(subnet, **values)
     # A client may already be reserved under a different identifier type.
     identities = dict(fields)
@@ -100,12 +109,18 @@ def reservation_from_lease(cfg, record):
 
 def check_reservation_conflicts(cfg, subnet, fields):
     """Check target subnet and global config; external host databases are not read."""
+    from .reservations import identifier, unique_addresses
+    unique = unique_addresses(cfg)
     addresses = fields.get("ip-addresses") or [fields.get("ip-address")]
     addresses = {ipaddress.ip_address(value) for value in addresses if value}
     existing = list(subnet.get("reservations", [])) + list(cfg.dhcp.get("reservations", []))
     for reservation in existing:
+        from .prefix_delegation import network
+        if unique and fields.get('prefixes') and reservation.get('prefixes'):
+            if {network(p) for p in fields['prefixes']} & {network(p) for p in reservation['prefixes']}:
+                raise ValueError(_('IPv6-префикс уже зарезервирован в подсети или глобально'))
         for key in ("hw-address", "duid", "client-id"):
-            if fields.get(key) and reservation.get(key) and _identifier(fields[key]) == _identifier(reservation[key]):
+            if fields.get(key) and reservation.get(key) and identifier(fields[key]) == identifier(reservation[key]):
                 raise ValueError(_("Резервирование с таким идентификатором уже существует в подсети или глобально."))
         old_addresses = reservation.get("ip-addresses") or [reservation.get("ip-address")]
         for value in old_addresses:
@@ -113,7 +128,7 @@ def check_reservation_conflicts(cfg, subnet, fields):
                 conflict = value and ipaddress.ip_address(value) in addresses
             except ValueError:
                 continue
-            if conflict:
+            if unique and conflict:
                 raise ValueError(_("Адрес {} уже зарезервирован в подсети или глобально.").format(value))
 
 
@@ -122,4 +137,4 @@ def add_lease_reservation(cfg, subnet, values):
         raise ValueError(_("Подсеть больше не существует в конфигурации."))
     fields = DhcpConfig.reservation_fields(subnet, **values)
     check_reservation_conflicts(cfg, subnet, fields)
-    return DhcpConfig.add_reservation(subnet, **values)
+    return cfg.add_reservation(subnet, **values)

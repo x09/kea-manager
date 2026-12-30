@@ -284,6 +284,8 @@ class MainWindow(tk.Tk):
         gopt = self._ins(parent, _("Глобальные DHCP-опции"), "options")
         self.node_info[gopt] = {
             "type": "global_options", "family": cfg.family}
+        gres = self._ins(parent, _("Глобальные резервирования"), "reservations")
+        self.node_info[gres] = {"type": "global_reservations", "family": cfg.family}
         # Классы клиентов
         classes = self._ins(parent, _("Классы клиентов"), "classes")
         self.node_info[classes] = {"type": "classes", "family": cfg.family}
@@ -326,6 +328,11 @@ class MainWindow(tk.Tk):
             self.node_info[pools] = {
                 "type": "pools", "family": cfg.family, "subnet": sub,
                 "shared_network": shared_network}
+            if cfg.family == 6:
+                pd_node = self._ins(node, _("Пулы префиксов (PD)"), "pools")
+                self.node_info[pd_node] = {
+                    "type": "pd_pools", "family": 6, "subnet": sub,
+                    "shared_network": shared_network}
             res = self._ins(node, _("Резервирования"), "reservations")
             self.node_info[res] = {
                 "type": "reservations", "family": cfg.family, "subnet": sub,
@@ -365,10 +372,14 @@ class MainWindow(tk.Tk):
             panel = SubnetPanel(self.right, on_change=self._on_subnet_changed)
             self._show_panel(panel)
             panel.load(cfg, info["subnet"])
-        elif t == "reservations":
+        elif t == "pd_pools":
+            from .prefix_delegation import PdPoolsPanel
+            panel = PdPoolsPanel(self.right, cfg, info["subnet"], self._mark_dirty)
+            self._show_panel(panel)
+        elif t in ("reservations", "global_reservations"):
             panel = ReservationsPanel(self.right, on_change=self._mark_dirty)
             self._show_panel(panel)
-            panel.load(cfg, info["subnet"])
+            panel.load(cfg, cfg.dhcp if t == "global_reservations" else info["subnet"])
         elif t == "subnet_options":
             panel = OptionsPanel(self.right, on_change=self._mark_dirty)
             self._show_panel(panel)
@@ -381,7 +392,11 @@ class MainWindow(tk.Tk):
             # контейнер — тело службы; option-data лежит прямо в нём
             cfg.global_options()  # гарантируем наличие ключа
             panel.load(cfg, cfg.dhcp, _("глобальные настройки службы"))
-        elif t in ("shared_network", "shared_options"):
+        elif t == "shared_network":
+            from .network_settings import SharedNetworkPanel
+            panel = SharedNetworkPanel(self.right, cfg, info["shared_network"], self._mark_dirty)
+            self._show_panel(panel)
+        elif t == "shared_options":
             panel = OptionsPanel(self.right, on_change=self._mark_dirty)
             self._show_panel(panel)
             network = info["shared_network"]
@@ -466,7 +481,11 @@ class MainWindow(tk.Tk):
             menu.add_command(label=_("Добавить подсеть"), command=self.add_subnet)
             menu.add_command(label=_("Добавить общую сеть…"),
                              command=self.add_shared_network)
-        elif t in ("shared_network", "shared_options"):
+        elif t == "shared_network":
+            from .network_settings import SharedNetworkPanel
+            panel = SharedNetworkPanel(self.right, cfg, info["shared_network"], self._mark_dirty)
+            self._show_panel(panel)
+        elif t == "shared_options":
             menu.add_command(label=_("Добавить подсеть"), command=self.add_subnet)
             menu.add_command(label=_("Переименовать общую сеть…"),
                              command=self.rename_shared_network)
@@ -804,11 +823,13 @@ class MainWindow(tk.Tk):
         if self._applying_api:
             return
         try:
+            warnings = self._configuration_warnings()
             diff = changes.file_diff(self.project, directory)
             if not self._review_changes(
                     diff,
                     _("Каталог: {}\nСравнение с файлами на диске. Будут записаны только файлы; "
-                      "службы нужно перезагрузить вручную. Комментарии и форматирование JSON не сохраняются.").format(directory),
+                      "службы нужно перезагрузить вручную. Комментарии и форматирование JSON не сохраняются.").format(directory)
+                    + ('\n\n' + '\n'.join(warnings) if warnings else ''),
                     _("Записать файлы")):
                 return
             # Exporting an API configuration must not change its connection or
@@ -833,19 +854,33 @@ class MainWindow(tk.Tk):
               "Перезагрузите службы Kea вручную, чтобы применить изменения.")
             .format(directory, files))
 
+    def _configuration_warnings(self):
+        from ..model.network_settings import configuration_warnings
+        warnings = []
+        for cfg in (self.project.dhcp4, self.project.dhcp6):
+            if cfg and (cfg.family == 4 or cfg.configured):
+                cfg.validate()
+                warnings.extend(configuration_warnings(cfg))
+        return warnings
+
     def _apply_api(self):
         if self._applying_api:
+            return
+        try:
+            warnings = self._configuration_warnings()
+        except Exception as exc:
+            messagebox.showerror(_("Ошибка"), str(exc))
             return
         if not self._review_changes(
                 changes.project_diff(self._saved_configs, self.project),
                 _("Сервер: {}\nСравнение с последней загруженной или успешно применённой конфигурацией.\n"
                   "config-test → config-set → config-write. Изменения вступят в силу немедленно.\n"
-                  "Применение IPv4 и IPv6 не является общей транзакцией.").format(self.project.backend.describe()),
+                  "Применение IPv4 и IPv6 не является общей транзакцией.").format(self.project.backend.describe())
+                + ('\n\n' + '\n'.join(warnings) if warnings else ''),
                 _("Применить на сервер")):
             return
         import queue
         import threading
-        from ..model.hooks import validate_config
         original = self.project
         pending = KeaProject(original.dhcp4.clone(),
                              original.dhcp6.clone() if original.dhcp6 else None)
@@ -853,7 +888,7 @@ class MainWindow(tk.Tk):
         try:
             for cfg in (pending.dhcp4, pending.dhcp6):
                 if cfg and (cfg.family == 4 or cfg.configured):
-                    validate_config(cfg.dhcp, cfg.family)
+                    cfg.validate()
         except Exception as exc:
             messagebox.showerror(_("Ошибка"), str(exc))
             return

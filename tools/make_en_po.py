@@ -418,6 +418,251 @@ TRANSLATIONS = {
     "● есть несохранённые изменения": "● unsaved changes",
 }
 
+TRANSLATIONS.update({'DHCP-опции резервирования': 'Reservation DHCP options',
+ 'DHCP-опции…': 'DHCP options…',
+ 'Relay и резервирования': 'Relay and reservations',
+ 'SFLQ: пул не может содержать более 16777216 адресов': 'SFLQ: a pool cannot contain more than 16777216 '
+                                                        'addresses',
+ 'T1/T2: явные и унаследованные таймеры имеют приоритет над процентами.\nАдаптивная аренда: порог (0; 1), 1 — выключено; требуется FLQ и min-valid-lifetime < valid-lifetime.\nIPv6: адаптация относится к PD. FLQ не подходит для общей БД аренд нескольких серверов.\nГлобальные резервирования действуют при reservations-global=true в выбранной подсети.': 'T1/T2: '
+                                                                                                                                                                                                                                                                                                                                                                'explicit '
+                                                                                                                                                                                                                                                                                                                                                                'and '
+                                                                                                                                                                                                                                                                                                                                                                'inherited '
+                                                                                                                                                                                                                                                                                                                                                                'timers '
+                                                                                                                                                                                                                                                                                                                                                                'take '
+                                                                                                                                                                                                                                                                                                                                                                'precedence '
+                                                                                                                                                                                                                                                                                                                                                                'over '
+                                                                                                                                                                                                                                                                                                                                                                'percentages.\n'
+                                                                                                                                                                                                                                                                                                                                                                'Adaptive '
+                                                                                                                                                                                                                                                                                                                                                                'lease '
+                                                                                                                                                                                                                                                                                                                                                                'time: '
+                                                                                                                                                                                                                                                                                                                                                                'threshold '
+                                                                                                                                                                                                                                                                                                                                                                '(0, '
+                                                                                                                                                                                                                                                                                                                                                                '1), '
+                                                                                                                                                                                                                                                                                                                                                                '1 '
+                                                                                                                                                                                                                                                                                                                                                                'disables '
+                                                                                                                                                                                                                                                                                                                                                                'it; '
+                                                                                                                                                                                                                                                                                                                                                                'requires '
+                                                                                                                                                                                                                                                                                                                                                                'FLQ '
+                                                                                                                                                                                                                                                                                                                                                                'and '
+                                                                                                                                                                                                                                                                                                                                                                'min-valid-lifetime '
+                                                                                                                                                                                                                                                                                                                                                                '< '
+                                                                                                                                                                                                                                                                                                                                                                'valid-lifetime.\n'
+                                                                                                                                                                                                                                                                                                                                                                'IPv6: '
+                                                                                                                                                                                                                                                                                                                                                                'applies '
+                                                                                                                                                                                                                                                                                                                                                                'to '
+                                                                                                                                                                                                                                                                                                                                                                'PD. '
+                                                                                                                                                                                                                                                                                                                                                                'FLQ '
+                                                                                                                                                                                                                                                                                                                                                                'is '
+                                                                                                                                                                                                                                                                                                                                                                'unsuitable '
+                                                                                                                                                                                                                                                                                                                                                                'for '
+                                                                                                                                                                                                                                                                                                                                                                'a '
+                                                                                                                                                                                                                                                                                                                                                                'lease '
+                                                                                                                                                                                                                                                                                                                                                                'database '
+                                                                                                                                                                                                                                                                                                                                                                'shared '
+                                                                                                                                                                                                                                                                                                                                                                'by '
+                                                                                                                                                                                                                                                                                                                                                                'multiple '
+                                                                                                                                                                                                                                                                                                                                                                'servers.\n'
+                                                                                                                                                                                                                                                                                                                                                                'Global '
+                                                                                                                                                                                                                                                                                                                                                                'reservations '
+                                                                                                                                                                                                                                                                                                                                                                'apply '
+                                                                                                                                                                                                                                                                                                                                                                'when '
+                                                                                                                                                                                                                                                                                                                                                                'reservations-global=true '
+                                                                                                                                                                                                                                                                                                                                                                'in '
+                                                                                                                                                                                                                                                                                                                                                                'the '
+                                                                                                                                                                                                                                                                                                                                                                'selected '
+                                                                                                                                                                                                                                                                                                                                                                'subnet.',
+ 'next-server должен быть IPv4-адресом': 'next-server must be an IPv4 address',
+ 'preferred-lifetime не может превышать valid-lifetime': 'preferred-lifetime must not exceed valid-lifetime',
+ 'renew-timer должен быть меньше rebind-timer': 'renew-timer must be less than rebind-timer',
+ 't1-percent должен быть меньше t2-percent': 't1-percent must be less than t2-percent',
+ 'Адаптивная аренда требует FLQ (IPv6: pd-allocator) в подсети {}': 'Adaptive lease time requires FLQ (IPv6: '
+                                                                    'pd-allocator) in subnet {}',
+ 'Адреса резервирования не должны повторяться': 'Reservation addresses must be unique',
+ 'Аллокаторы': 'Allocators',
+ 'Аренда и таймеры': 'Lease lifetime and timers',
+ 'В аренде нет MAC или client-id': 'The lease has neither a MAC address nor a client-id',
+ 'Глобальные резервирования': 'Global reservations',
+ 'Глобальные резервирования: включите reservations-global в настройках службы или подсети': 'Global '
+                                                                                            'reservations: '
+                                                                                            'enable '
+                                                                                            'reservations-global '
+                                                                                            'in service or '
+                                                                                            'subnet settings',
+ 'Для IPv4 используется одиночный ip-address': 'IPv4 uses a single ip-address',
+ 'Для сокращения аренды min-valid-lifetime должен быть меньше valid-lifetime': 'To shorten leases, '
+                                                                               'min-valid-lifetime must be '
+                                                                               'less than valid-lifetime',
+ 'Должно выполняться min ≤ значение ≤ max: {}': 'Required: min ≤ value ≤ max: {}',
+ "Заполните один идентификатор. Hex: 01:ab:cd; текст: 'client'.": 'Fill in one identifier. Hex: 01:ab:cd; '
+                                                                  "text: 'client'.",
+ 'Идентификатор': 'Identifier',
+ 'Идентификатор: байты hex через двоеточие или строка в одинарных кавычках': 'Identifier: hexadecimal bytes '
+                                                                             'or a string in single quotes',
+ 'Классы должны быть непустыми строками': 'Classes must be nonempty strings',
+ 'Настройки не принадлежат этой службе': 'These settings do not belong to this service',
+ 'Неверное семейство IP-адреса': 'Incorrect IP address family',
+ 'Некорректное значение параметра {}': 'Invalid value for {}',
+ 'Параметры наследуются подсетями этой общей сети.': 'Settings are inherited by subnets in this shared '
+                                                     'network.',
+ 'Поле {}: максимум {} байт': 'Field {}: maximum {} bytes',
+ 'Поля PXE доступны только для DHCPv4': 'PXE fields are available only for DHCPv4',
+ 'Пустое поле: наследовать; на уровне службы — использовать значение Kea.': 'Empty field: inherit; at '
+                                                                            'service level, use the Kea '
+                                                                            'default.',
+ 'Расширенные настройки сети': 'Advanced network settings',
+ 'Расширенные настройки…': 'Advanced settings…',
+ 'Резервирование с таким идентификатором уже существует': 'A reservation with this identifier already exists',
+ 'Таймеры T1/T2 должны быть меньше valid-lifetime': 'T1/T2 timers must be less than valid-lifetime',
+ 'Укажите ровно один идентификатор резервирования': 'Specify exactly one reservation identifier',
+ 'Укажите семейство для глобального резервирования': 'Specify the family for a global reservation',
+ 'Этот идентификатор доступен только для DHCPv4': 'This identifier is available only for DHCPv4',
+ 'по умолчанию Kea': 'Kea default',
+ 'резервирование': 'reservation',
+ 'служба': 'service'})
+
+TRANSLATIONS.update({
+    'Недопустимый адрес резервирования: {}': 'Invalid reservation address: {}',
+    'SFLQ: пул не может содержать более 16777216 префиксов': 'SFLQ: a pool cannot contain more than 16777216 prefixes',
+    'SFLQ (shared-flq) в Kea 3.2.1 — экспериментальный; не поддерживается для production.': 'SFLQ (shared-flq) in Kea 3.2.1 is experimental and unsupported for production.',
+})
+
+TRANSLATIONS.update({'1 ≤ prefix-len ≤ delegated-len ≤ 128.\nИсключение — более узкий префикс внутри первого выдаваемого префикса.\nОставьте оба поля excluded-* пустыми, чтобы отключить исключение.': '1 '
+                                                                                                                                                                                    '≤ '
+                                                                                                                                                                                    'prefix-len '
+                                                                                                                                                                                    '≤ '
+                                                                                                                                                                                    'delegated-len '
+                                                                                                                                                                                    '≤ '
+                                                                                                                                                                                    '128.\n'
+                                                                                                                                                                                    'The '
+                                                                                                                                                                                    'exclusion '
+                                                                                                                                                                                    'must '
+                                                                                                                                                                                    'be '
+                                                                                                                                                                                    'a '
+                                                                                                                                                                                    'narrower '
+                                                                                                                                                                                    'prefix '
+                                                                                                                                                                                    'within '
+                                                                                                                                                                                    'the '
+                                                                                                                                                                                    'first '
+                                                                                                                                                                                    'delegated '
+                                                                                                                                                                                    'prefix.\n'
+                                                                                                                                                                                    'Leave '
+                                                                                                                                                                                    'both '
+                                                                                                                                                                                    'excluded-* '
+                                                                                                                                                                                    'fields '
+                                                                                                                                                                                    'empty '
+                                                                                                                                                                                    'to '
+                                                                                                                                                                                    'disable '
+                                                                                                                                                                                    'exclusion.',
+ 'IPv6-префикс уже зарезервирован в подсети или глобально': 'The IPv6 prefix is already reserved in this '
+                                                            'subnet or globally',
+ 'PD-префиксы могут находиться вне клиентской подсети. Пересечения внутри одной подсети запрещены.': 'PD '
+                                                                                                     'prefixes '
+                                                                                                     'may be '
+                                                                                                     'outside '
+                                                                                                     'the '
+                                                                                                     'client '
+                                                                                                     'subnet. '
+                                                                                                     'PD '
+                                                                                                     'pools '
+                                                                                                     'must '
+                                                                                                     'not '
+                                                                                                     'overlap '
+                                                                                                     'within '
+                                                                                                     'a '
+                                                                                                     'subnet.',
+ 'PD-пул IPv6': 'IPv6 PD pool',
+ 'PD-пул больше не существует': 'The PD pool no longer exists',
+ 'PD-пул должен быть объектом': 'A PD pool must be an object',
+ 'PD-пулы {} и {} пересекаются': 'PD pools {} and {} overlap',
+ 'delegated-len должен быть не меньше prefix-len': 'delegated-len must be greater than or equal to '
+                                                   'prefix-len',
+ 'pd-pools должен быть массивом': 'pd-pools must be an array',
+ 'prefix должен содержать IPv6-адрес без /длины': 'prefix must contain an IPv6 address without /length',
+ 'prefixes и excluded-prefixes должны быть массивами': 'prefixes and excluded-prefixes must be arrays',
+ '{}: длина должна быть целым числом от {} до 128': '{}: length must be an integer from {} to 128',
+ '{}: требуется целое число': '{}: an integer is required',
+ 'В аренде IA_PD отсутствует длина префикса': 'The IA_PD lease has no prefix length',
+ 'Выберите подсеть DHCPv6 для PD-пула': 'Select a DHCPv6 subnet for the PD pool',
+ 'Выдаваемая длина': 'Delegated length',
+ 'Делегирование префиксов доступно только для DHCPv6': 'Prefix delegation is available only for DHCPv6',
+ 'Задайте excluded-prefix и excluded-prefix-len вместе': 'Set excluded-prefix and excluded-prefix-len '
+                                                         'together',
+ 'Исключаемый префикс {} должен быть строго внутри {}': 'Excluded prefix {} must be strictly within {}',
+ 'Исключение': 'Exclusion',
+ 'Исключение CIDR (необязательно):': 'Excluded CIDR (optional):',
+ 'Исключение должно быть строкой IPv6 CIDR или пустой строкой': 'An exclusion must be an IPv6 CIDR string or '
+                                                                'an empty string',
+ 'Каждая строка: резервируемый префикс и его необязательное исключение.\nПрефикс не обязан входить в клиентскую подсеть или динамический PD-пул.': 'Each '
+                                                                                                                                                   'row '
+                                                                                                                                                   'contains '
+                                                                                                                                                   'a '
+                                                                                                                                                   'reserved '
+                                                                                                                                                   'prefix '
+                                                                                                                                                   'and '
+                                                                                                                                                   'its '
+                                                                                                                                                   'optional '
+                                                                                                                                                   'exclusion.\n'
+                                                                                                                                                   'The '
+                                                                                                                                                   'prefix '
+                                                                                                                                                   'need '
+                                                                                                                                                   'not '
+                                                                                                                                                   'belong '
+                                                                                                                                                   'to '
+                                                                                                                                                   'the '
+                                                                                                                                                   'client '
+                                                                                                                                                   'subnet '
+                                                                                                                                                   'or '
+                                                                                                                                                   'a '
+                                                                                                                                                   'dynamic '
+                                                                                                                                                   'PD '
+                                                                                                                                                   'pool.',
+ 'Каждому префиксу должна соответствовать строка исключения (можно пустая)': 'Each prefix must have a '
+                                                                             'corresponding exclusion string '
+                                                                             '(which may be empty)',
+ 'Некорректный IPv6-префикс CIDR (адрес должен быть началом сети): {}': 'Invalid IPv6 CIDR prefix (the '
+                                                                        'address must be the network '
+                                                                        'address): {}',
+ 'Префикс': 'Prefix',
+ 'Префикс CIDR:': 'Prefix CIDR:',
+ 'Префикс пула': 'Pool prefix',
+ 'Префикс пула (IPv6-адрес):': 'Pool prefix (IPv6 address):',
+ 'Префиксов: {}': 'Prefixes: {}',
+ 'Префиксы IPv6 и исключения': 'IPv6 prefixes and exclusions',
+ 'Префиксы IPv6…': 'IPv6 prefixes…',
+ 'Префиксы резервирования не должны повторяться': 'Reserved prefixes must not be duplicated',
+ 'Пулы делегирования IPv6-префиксов (PD)': 'IPv6 prefix delegation pools (PD)',
+ 'Пулы префиксов (PD)': 'Prefix pools (PD)',
+ 'Резервирование IPv6-префикса': 'IPv6 prefix reservation',
+ 'Создание резервирования поддерживает IPv6 IA_NA и IA_PD; IA_TA не поддерживается.': 'Reservation creation '
+                                                                                      'supports IPv6 IA_NA '
+                                                                                      'and IA_PD; IA_TA is '
+                                                                                      'not supported.',
+ 'Удалить выбранный PD-пул из конфигурации?': 'Delete the selected PD pool from the configuration?',
+ 'Число префиксов': 'Prefix count',
+ 'Этот IPv6-префикс уже зарезервирован в выбранном разделе': 'This IPv6 prefix is already reserved in the '
+                                                             'selected scope'})
+
+TRANSLATIONS.update({
+    'DHCP{} — {}: проверьте T1={}, T2={}, valid-lifetime={}. Kea может скорректировать таймеры или не передать их клиенту.':
+        'DHCP{} — {}: check T1={}, T2={}, valid-lifetime={}. Kea may adjust the timers or omit them from the client response.',
+    'PD-пул {}: {}': 'PD pool {}: {}',
+    'ip-addresses и prefixes должны быть массивами': 'ip-addresses and prefixes must be arrays',
+    'reservations должен быть массивом объектов': 'reservations must be an array of objects',
+    'Адрес или префикс уже зарезервирован в выбранном разделе': 'The address or prefix is already reserved in the selected scope',
+    'Для min/max требуется значение {}': 'Specifying both min and max requires a value for {}',
+    'Идентификатор резервирования должен быть строкой': 'The reservation identifier must be a string',
+    'Исправьте или удалите некорректные строки. Сохранение заблокировано.': 'Edit or delete the invalid rows. Saving is blocked.',
+    'Классы клиентов (через запятую):': 'Client classes (comma-separated):',
+    'Некорректный PD-пул': 'Invalid PD pool',
+    'Нельзя задавать client-class и client-classes одновременно': 'client-class and client-classes cannot be specified together',
+    'Нельзя задавать interface и interface-id одновременно': 'interface and interface-id cannot be specified together',
+    'Подсети общей сети {} должны использовать одинаковый interface': 'Subnets in shared network {} must use the same interface',
+    'Предупреждение': 'Warning',
+    'Резервирование не принадлежит этой службе': 'The reservation does not belong to this service',
+    'Сбросить некорректный список…': 'Reset invalid list…',
+    'Удалить некорректное значение pd-pools? Затем можно добавить пулы заново.': 'Remove the invalid pd-pools value? Pools can then be added again.',
+})
+
 PO_HEADER = '''msgid ""
 msgstr ""
 "Project-Id-Version: kea-manager 1.0\\n"
