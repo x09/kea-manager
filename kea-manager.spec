@@ -1,6 +1,6 @@
 Name:          kea-manager
 Version:       1.0
-Release:       alt8.git2c567d0
+Release:       alt9.gitbee375e
 License:       %gpl3only
 Group:         System/Configuration/Other
 Source:        %name-v%version.tgz
@@ -69,6 +69,14 @@ chmod 755 %buildroot/%_bindir/kea-manager
 
 
 %changelog
+* Wed Dec 30 2026 Anton Shevtsov <shevtsov.anton@gmail.com> 1.0-alt9.gitbee375e
+- Update to upstream snapshot bee375e81b82c02a5a68a19f3f98f7e9bb7691e8.
+- Clarify that one client identifier must be selected for a reservation.
+- Make alternative identifiers read-only during input and unlock them on clearing.
+- Handle existing reservations and allow conflicting loaded identifiers to be repaired.
+- Clean up variable callbacks when closing the dialog; update English translations.
+- Verify typing, paste and clearing for IPv4/IPv6; 56 UI tests pass.
+
 * Wed Dec 30 2026 Anton Shevtsov <shevtsov.anton@gmail.com> 1.0-alt8.git2c567d0
 - Update to upstream snapshot 2c567d0e05edf475f14c1a5074b9ce006a8427d2.
 - Mark the required reservation identifier group with a red heading and an asterisk.
