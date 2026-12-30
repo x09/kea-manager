@@ -453,55 +453,72 @@ class ReservationDialog(tk.Toplevel):
         initial = initial or {}
         self.initial = initial
 
-        ttk.Label(self, text=_("MAC-адрес (hw-address):")).grid(
-            row=0, column=0, sticky="w", **PAD)
+        self.columnconfigure(0, weight=1)
+        identifiers = ttk.LabelFrame(self)
+        identifiers.configure(labelwidget=ttk.Label(
+            identifiers, text=_("Идентификатор клиента *"), foreground="#b00020"))
+        identifiers.grid(row=0, column=0, sticky="ew", **PAD)
+        identifiers.columnconfigure(1, weight=1)
+        ttk.Label(identifiers, text=_("* Обязательно: заполните ровно одно поле в этом блоке."),
+                  wraplength=520).grid(row=0, column=0, columnspan=2, sticky="w", **PAD)
+        ttk.Label(identifiers, text=_("MAC-адрес (hw-address):")).grid(
+            row=1, column=0, sticky="w", **PAD)
         self.hw_var = tk.StringVar(value=initial.get("hw-address", ""))
-        e = inputmask.masked_entry(self, self.hw_var, "mac", width=30)
-        e.grid(row=0, column=1, **PAD)
+        e = inputmask.masked_entry(identifiers, self.hw_var, "mac", width=30)
+        e.grid(row=1, column=1, sticky="ew", **PAD)
         e.focus_set()
 
-        rownum = 1
+        rownum = 2
         self.duid_var = tk.StringVar(value=initial.get("duid", ""))
         if family in (4, 6):
-            ttk.Label(self, text=_("DUID (вместо MAC):")).grid(
+            ttk.Label(identifiers, text="DUID:").grid(
                 row=rownum, column=0, sticky="w", **PAD)
-            ttk.Entry(self, textvariable=self.duid_var, width=46).grid(
-                row=rownum, column=1, **PAD)
+            ttk.Entry(identifiers, textvariable=self.duid_var, width=46).grid(
+                row=rownum, column=1, sticky="ew", **PAD)
             rownum += 1
         self.id_vars = {}
         for key in (("client-id", "circuit-id", "flex-id") if family == 4 else ("flex-id",)):
             var = tk.StringVar(value=initial.get(key, ""))
             self.id_vars[key] = var
-            ttk.Label(self, text=key).grid(row=rownum, column=0, sticky="w", **PAD)
-            ttk.Entry(self, textvariable=var, width=46).grid(row=rownum, column=1, **PAD)
+            ttk.Label(identifiers, text=key).grid(row=rownum, column=0, sticky="w", **PAD)
+            ttk.Entry(identifiers, textvariable=var, width=46).grid(
+                row=rownum, column=1, sticky="ew", **PAD)
             rownum += 1
-        ttk.Label(self, text=_("Заполните один идентификатор. Hex: 01:ab:cd; текст: 'client'."),
+        ttk.Label(identifiers, text=_("DUID и другие ID: hex 01:ab:cd или текст 'client'."),
                   wraplength=520).grid(row=rownum, column=0, columnspan=2, sticky="w", **PAD)
-        rownum += 1
+
+        optional = ttk.LabelFrame(self, text=_("Необязательные параметры"))
+        optional.grid(row=1, column=0, sticky="ew", **PAD)
+        optional.columnconfigure(1, weight=1)
+        address_hint = (_("Для закрепления IPv6-адресов или префиксов укажите их ниже.") if family == 6
+                        else _("Для закрепления конкретного IP-адреса укажите его ниже."))
+        ttk.Label(optional, text=address_hint, wraplength=520).grid(
+            row=0, column=0, columnspan=2, sticky="w", **PAD)
+        rownum = 1
         label = (_("IPv6-адреса через запятую (ip-addresses):") if family == 6
                  else _("IP-адрес (ip-address):"))
-        ttk.Label(self, text=label).grid(row=rownum, column=0, sticky="w", **PAD)
+        ttk.Label(optional, text=label).grid(row=rownum, column=0, sticky="w", **PAD)
         addresses = initial.get("ip-addresses", [])
         value = (", ".join(addresses) if addresses else initial.get("ip-address", ""))
         self.ip_var = tk.StringVar(value=value)
         if family == 6:
-            ip_entry = ttk.Entry(self, textvariable=self.ip_var, width=46)
+            ip_entry = ttk.Entry(optional, textvariable=self.ip_var, width=46)
         else:
-            ip_entry = inputmask.masked_entry(self, self.ip_var, "ipv4", width=30)
-        ip_entry.grid(row=rownum, column=1, **PAD)
+            ip_entry = inputmask.masked_entry(optional, self.ip_var, "ipv4", width=30)
+        ip_entry.grid(row=rownum, column=1, sticky="ew", **PAD)
         rownum += 1
 
-        ttk.Label(self, text=_("Имя хоста (hostname):")).grid(
+        ttk.Label(optional, text=_("Имя хоста (hostname):")).grid(
             row=rownum, column=0, sticky="w", **PAD)
         self.host_var = tk.StringVar(value=initial.get("hostname", ""))
-        ttk.Entry(self, textvariable=self.host_var, width=30).grid(
-            row=rownum, column=1, **PAD)
+        ttk.Entry(optional, textvariable=self.host_var, width=30).grid(
+            row=rownum, column=1, sticky="ew", **PAD)
         rownum += 1
         self.pd_fields = None
         if family == 6:
-            self.prefix_label = ttk.Label(self, text=_("Префиксов: {}").format(len(initial.get("prefixes", []))))
+            self.prefix_label = ttk.Label(optional, text=_("Префиксов: {}").format(len(initial.get("prefixes", []))))
             self.prefix_label.grid(row=rownum, column=0, sticky="w", **PAD)
-            ttk.Button(self, text=_("Префиксы IPv6…"), command=self._edit_prefixes).grid(
+            ttk.Button(optional, text=_("Префиксы IPv6…"), command=self._edit_prefixes).grid(
                 row=rownum, column=1, sticky="w", **PAD)
             rownum += 1
 
@@ -512,11 +529,12 @@ class ReservationDialog(tk.Toplevel):
                 value = ", ".join(value)
             var = tk.StringVar(value=value)
             self.extra_vars[key] = var
-            ttk.Label(self, text=key).grid(row=rownum, column=0, sticky="w", **PAD)
-            ttk.Entry(self, textvariable=var, width=46).grid(row=rownum, column=1, **PAD)
+            ttk.Label(optional, text=key).grid(row=rownum, column=0, sticky="w", **PAD)
+            ttk.Entry(optional, textvariable=var, width=46).grid(
+                row=rownum, column=1, sticky="ew", **PAD)
             rownum += 1
         row = ttk.Frame(self)
-        row.grid(row=rownum, column=0, columnspan=2, sticky="e", **PAD)
+        row.grid(row=2, column=0, sticky="e", **PAD)
         ttk.Button(row, text="OK", command=self._ok).pack(side="right", padx=4)
         ttk.Button(row, text=_("Отмена"), command=self.destroy).pack(side="right")
         self.bind("<Return>", lambda e: self._ok())

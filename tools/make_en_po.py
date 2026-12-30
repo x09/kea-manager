@@ -493,8 +493,12 @@ TRANSLATIONS.update({'DHCP-опции резервирования': 'Reservatio
                                                                                'min-valid-lifetime must be '
                                                                                'less than valid-lifetime',
  'Должно выполняться min ≤ значение ≤ max: {}': 'Required: min ≤ value ≤ max: {}',
- "Заполните один идентификатор. Hex: 01:ab:cd; текст: 'client'.": 'Fill in one identifier. Hex: 01:ab:cd; '
-                                                                  "text: 'client'.",
+ 'Идентификатор клиента *': 'Client identifier *',
+ '* Обязательно: заполните ровно одно поле в этом блоке.': '* Required: fill in exactly one field in this group.',
+ "DUID и другие ID: hex 01:ab:cd или текст 'client'.": "DUID and other IDs: hex 01:ab:cd or text 'client'.",
+ 'Необязательные параметры': 'Optional parameters',
+ 'Для закрепления конкретного IP-адреса укажите его ниже.': 'To reserve a specific IP address, enter it below.',
+ 'Для закрепления IPv6-адресов или префиксов укажите их ниже.': 'To reserve IPv6 addresses or prefixes, specify them below.',
  'Идентификатор': 'Identifier',
  'Идентификатор: байты hex через двоеточие или строка в одинарных кавычках': 'Identifier: hexadecimal bytes '
                                                                              'or a string in single quotes',

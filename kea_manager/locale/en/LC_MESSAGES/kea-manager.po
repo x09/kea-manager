@@ -20,6 +20,9 @@ msgstr "(no class)"
 msgid "(не задано)"
 msgstr "(not set)"
 
+msgid "* Обязательно: заполните ровно одно поле в этом блоке."
+msgstr "* Required: fill in exactly one field in this group."
+
 msgid "1 ≤ prefix-len ≤ delegated-len ≤ 128.\nИсключение — более узкий префикс внутри первого выдаваемого префикса.\nОставьте оба поля excluded-* пустыми, чтобы отключить исключение."
 msgstr "1 ≤ prefix-len ≤ delegated-len ≤ 128.\nThe exclusion must be a narrower prefix within the first delegated prefix.\nLeave both excluded-* fields empty to disable exclusion."
 
@@ -71,11 +74,11 @@ msgstr "DNS servers (dns-servers)"
 msgid "DNS-серверы (domain-name-servers)"
 msgstr "DNS servers (domain-name-servers)"
 
-msgid "DUID (вместо MAC):"
-msgstr "DUID (instead of MAC):"
-
 msgid "DUID должен содержать hex-октеты через двоеточие"
 msgstr "DUID must contain hexadecimal octets separated by colons"
+
+msgid "DUID и другие ID: hex 01:ab:cd или текст 'client'."
+msgstr "DUID and other IDs: hex 01:ab:cd or text 'client'."
 
 msgid "HA"
 msgstr ""
@@ -389,6 +392,12 @@ msgstr "Complete TLS settings: {}"
 msgid "Для min/max требуется значение {}"
 msgstr "Specifying both min and max requires a value for {}"
 
+msgid "Для закрепления IPv6-адресов или префиксов укажите их ниже."
+msgstr "To reserve IPv6 addresses or prefixes, specify them below."
+
+msgid "Для закрепления конкретного IP-адреса укажите его ниже."
+msgstr "To reserve a specific IP address, enter it below."
+
 msgid "Для сокращения аренды min-valid-lifetime должен быть меньше valid-lifetime"
 msgstr "To shorten leases, min-valid-lifetime must be less than valid-lifetime"
 
@@ -467,9 +476,6 @@ msgstr "Write files"
 msgid "Запись hook должна содержать строку library"
 msgstr "A hook entry must contain a library string"
 
-msgid "Заполните один идентификатор. Hex: 01:ab:cd; текст: 'client'."
-msgstr "Fill in one identifier. Hex: 01:ab:cd; text: 'client'."
-
 msgid "Значение"
 msgstr "Value"
 
@@ -484,6 +490,9 @@ msgstr "Defaults for the current HA relationship. Peers inherit them unless over
 
 msgid "Идентификатор"
 msgstr "Identifier"
+
+msgid "Идентификатор клиента *"
+msgstr "Client identifier *"
 
 msgid "Идентификатор резервирования должен быть строкой"
 msgstr "The reservation identifier must be a string"
@@ -736,6 +745,9 @@ msgstr "interface and interface-id cannot be specified together"
 
 msgid "Необязательны"
 msgstr "Optional"
+
+msgid "Необязательные параметры"
+msgstr "Optional parameters"
 
 msgid "Несохранённые изменения"
 msgstr "Unsaved changes"

@@ -1,6 +1,6 @@
 Name:          kea-manager
 Version:       1.0
-Release:       alt6.git9fa8422
+Release:       alt7.gitfc40148
 License:       %gpl3only
 Group:         System/Configuration/Other
 Source:        %name-v%version.tgz
@@ -69,6 +69,17 @@ chmod 755 %buildroot/%_bindir/kea-manager
 
 
 %changelog
+* Wed Dec 30 2026 Anton Shevtsov <shevtsov.anton@gmail.com> 1.0-alt7.gitfc40148
+- Update to upstream snapshot fc4014833862e65a2fb843b2d68829e0db09b07c.
+- Add advanced service, subnet and shared-network settings with inheritance and relay.
+- Support allocators, native adaptive lease times and effective Kea lifetime defaults.
+- Extend reservations with global records, client-id, individual DHCP options and PXE.
+- Add IPv6 PD pools, prefix reservations and exclusions, and IA_PD lease conversion.
+- Validate reservation uniqueness, interface conflicts, PD classes and prefix lengths.
+- Warn about unsuitable T1/T2 timers without blocking otherwise valid configurations.
+- Restore modal dialog grabs and allow malformed PD pools to be corrected safely.
+- Update README, English translations and regression/UI coverage (289 passing tests).
+
 * Wed Dec 23 2026 Anton Shevtsov <shevtsov.anton@gmail.com> 1.0-alt6.git9fa8422
 - Update to upstream snapshot 9fa8422c3e02995218d07ec1844e256c9a806336.
 - Detect API configuration conflicts, skip unchanged services and guard write retries.
